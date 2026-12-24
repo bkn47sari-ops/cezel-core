@@ -43,6 +43,10 @@ class WorkerClaimRequest(BaseModel):
     worker_id: str = Field(min_length=3, max_length=80, pattern=r"^[a-zA-Z0-9._-]+$")
 
 
+class WorkerHeartbeatRequest(BaseModel):
+    worker_id: str = Field(min_length=3, max_length=80, pattern=r"^[a-zA-Z0-9._-]+$")
+
+
 class MemoryWrite(BaseModel):
     core: Core
     key: str = Field(min_length=1, max_length=120)
@@ -209,6 +213,22 @@ def worker_claim(request: WorkerClaimRequest) -> dict[str, object]:
         "task": task,
         "execution": "not_started",
         "message": "Task lease acquired. Inference and task execution have not started.",
+    }
+
+
+@app.post("/internal/worker/{task_id}/heartbeat", dependencies=[Depends(require_worker_token)])
+def worker_heartbeat(task_id: str, request: WorkerHeartbeatRequest) -> dict[str, object]:
+    task = storage.renew_task_lease(task_id, request.worker_id, lease_seconds=120)
+    if task is None:
+        existing = storage.get_task(task_id)
+        if existing is None:
+            raise HTTPException(status_code=404, detail="Task not found")
+        raise HTTPException(status_code=409, detail="Worker does not own an active lease for this task")
+    storage.record_audit_event("task.heartbeat", request.worker_id, task["assigned_core"], task_id)
+    return {
+        "task": task,
+        "execution": "not_started",
+        "message": "Worker lease renewed. Inference and task execution have not started.",
     }
 
 
