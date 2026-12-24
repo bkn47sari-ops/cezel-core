@@ -1422,3 +1422,102 @@ def test_research_fetch_endpoint_maps_oversized_response(client, monkeypatch):
         json={"url": "https://research.example.org/report"},
     )
     assert response.status_code == 413
+
+
+def test_research_fetch_and_store_persists_and_deduplicates_evidence(client, monkeypatch):
+    from app import research_fetch
+
+    monkeypatch.setenv("CEZEL_AI_3_TOKEN", "ai-three-secret")
+    monkeypatch.setenv("CEZEL_RESEARCH_ALLOWED_HOSTS", "research.example.org")
+    monkeypatch.setattr(
+        research_fetch,
+        "fetch_html",
+        lambda url, allowed_hosts: {
+            "url": url,
+            "resolved_address": "8.8.8.8",
+            "status_code": 200,
+            "content_type": "text/html",
+            "downloaded_bytes": 55,
+            "html_content": "<title>Battery study</title><p>Capacity data.</p>",
+            "redirects_followed": 0,
+            "network_request_made": True,
+            "tls_hostname_verified": True,
+            "address_pinned_for_connection": True,
+        },
+    )
+    payload = {
+        "url": "https://research.example.org/study?tracking=secret",
+        "publisher": "Energy Lab",
+        "published_at": "2026-12-01",
+        "claims": {"capacity": 42},
+    }
+    denied = client.post("/internal/research/fetch-and-store", json=payload)
+    assert denied.status_code == 401
+
+    headers = {"Authorization": "Bearer ai-three-secret"}
+    first = client.post("/internal/research/fetch-and-store", headers=headers, json=payload)
+    second = client.post("/internal/research/fetch-and-store", headers=headers, json=payload)
+    assert first.status_code == 200
+    assert second.status_code == 200
+    first_evidence = first.json()["evidence"]
+    second_evidence = second.json()["evidence"]
+    assert first_evidence["evidence_id"] == second_evidence["evidence_id"]
+    assert second_evidence["duplicate"] is True
+    assert "tracking=secret" not in first_evidence["url"]
+
+    listed = client.get("/internal/research/evidence", headers=headers)
+    assert listed.status_code == 200
+    assert len(listed.json()["evidence"]) == 1
+
+
+def test_research_claim_comparison_reports_conflict_without_verifying_truth(client, monkeypatch):
+    from app import research_fetch
+
+    monkeypatch.setenv("CEZEL_AI_3_TOKEN", "ai-three-secret")
+    monkeypatch.setenv("CEZEL_RESEARCH_ALLOWED_HOSTS", "research.example.org")
+    htmls = {
+        "https://research.example.org/a": "<title>Study A</title><p>Evidence A</p>",
+        "https://research.example.org/b": "<title>Study B</title><p>Evidence B</p>",
+    }
+
+    def fake_fetch(url, allowed_hosts):
+        return {
+            "url": url,
+            "resolved_address": "8.8.8.8",
+            "status_code": 200,
+            "content_type": "text/html",
+            "downloaded_bytes": 30,
+            "html_content": htmls[url],
+            "redirects_followed": 0,
+            "network_request_made": True,
+            "tls_hostname_verified": True,
+            "address_pinned_for_connection": True,
+        }
+
+    monkeypatch.setattr(research_fetch, "fetch_html", fake_fetch)
+    headers = {"Authorization": "Bearer ai-three-secret"}
+    for url, value in [
+        ("https://research.example.org/a", 42),
+        ("https://research.example.org/b", 39),
+    ]:
+        response = client.post(
+            "/internal/research/fetch-and-store",
+            headers=headers,
+            json={"url": url, "claims": {"capacity": value}},
+        )
+        assert response.status_code == 200
+
+    comparison = client.get(
+        "/internal/research/claims/capacity",
+        headers=headers,
+    )
+    assert comparison.status_code == 200
+    body = comparison.json()["comparison"]
+    assert body["status"] == "conflicting_submitted_values"
+    assert body["evidence_count"] == 2
+    assert body["verified"] is False
+
+
+def test_research_evidence_endpoints_require_ai3_auth(client):
+    assert client.get("/internal/research/evidence").status_code == 401
+    assert client.get("/internal/research/claims/capacity").status_code == 401
