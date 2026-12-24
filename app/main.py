@@ -1,20 +1,49 @@
 import os
 import secrets
+from contextlib import asynccontextmanager
 from typing import Literal
 
 from fastapi import Depends, FastAPI, Header, HTTPException
 from pydantic import BaseModel, Field
 
+from app import storage
+
+Core = Literal["AI-1", "AI-2", "AI-3"]
+
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    storage.initialize()
+    yield
+
+
 app = FastAPI(
     title="CEZEL Native API",
-    version="0.1.0",
+    version="0.2.0",
     description="Private-first API foundation for the CEZEL AI ecosystem.",
+    lifespan=lifespan,
 )
 
 
 class ChatRequest(BaseModel):
-    core: Literal["AI-1", "AI-2", "AI-3"] = "AI-1"
+    core: Core = "AI-1"
     message: str = Field(min_length=1, max_length=12000)
+
+
+class MemoryWrite(BaseModel):
+    core: Core
+    key: str = Field(min_length=1, max_length=120)
+    content: str = Field(min_length=1, max_length=20000)
+
+
+class ProposalWrite(BaseModel):
+    core: Core
+    title: str = Field(min_length=3, max_length=160)
+    description: str = Field(min_length=1, max_length=12000)
+
+
+class ProposalReview(BaseModel):
+    decision: Literal["approved", "rejected"]
 
 
 def require_token(authorization: str | None = Header(default=None)) -> None:
@@ -28,7 +57,7 @@ def require_token(authorization: str | None = Header(default=None)) -> None:
 
 @app.get("/health")
 def health() -> dict[str, str]:
-    return {"status": "ok", "service": "cezel-native-api", "version": "0.1.0"}
+    return {"status": "ok", "service": "cezel-native-api", "version": "0.2.0"}
 
 
 @app.get("/internal/models", dependencies=[Depends(require_token)])
@@ -46,8 +75,43 @@ def models() -> dict[str, object]:
 
 @app.post("/internal/chat", dependencies=[Depends(require_token)])
 def chat(request: ChatRequest) -> dict[str, str]:
-    # Never fake model output: require a real inference backend before enabling chat.
     raise HTTPException(
         status_code=503,
         detail="No inference model is configured. Connect an approved model backend before using chat.",
     )
+
+
+@app.get("/internal/memory/{core}", dependencies=[Depends(require_token)])
+def read_memories(core: Core) -> dict[str, object]:
+    return {"core": core, "memories": storage.list_memories(core)}
+
+
+@app.put("/internal/memory", dependencies=[Depends(require_token)])
+def write_memory(request: MemoryWrite) -> dict[str, object]:
+    return {"core": request.core, "memory": storage.save_memory(request.core, request.key, request.content)}
+
+
+@app.delete("/internal/memory/{core}/{key}", dependencies=[Depends(require_token)])
+def remove_memory(core: Core, key: str) -> dict[str, object]:
+    if not storage.delete_memory(core, key):
+        raise HTTPException(status_code=404, detail="Memory not found")
+    return {"deleted": True, "core": core, "key": key}
+
+
+@app.post("/internal/evolution/proposals", dependencies=[Depends(require_token)])
+def submit_proposal(request: ProposalWrite) -> dict[str, object]:
+    proposal = storage.create_proposal(request.core, request.title, request.description)
+    return {"proposal": proposal, "message": "Pending human review; no code was changed."}
+
+
+@app.get("/internal/evolution/proposals", dependencies=[Depends(require_token)])
+def get_proposals(status: Literal["pending", "approved", "rejected"] | None = None) -> dict[str, object]:
+    return {"proposals": storage.list_proposals(status)}
+
+
+@app.post("/internal/evolution/proposals/{proposal_id}/review", dependencies=[Depends(require_token)])
+def review_evolution_proposal(proposal_id: int, request: ProposalReview) -> dict[str, object]:
+    proposal = storage.review_proposal(proposal_id, request.decision)
+    if proposal is None:
+        raise HTTPException(status_code=404, detail="Pending proposal not found")
+    return {"proposal": proposal, "message": "Review recorded. Approval does not execute or deploy code."}
