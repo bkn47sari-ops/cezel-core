@@ -13,6 +13,10 @@ CEZEL AI Evolution: the private-first API foundation for the CEZEL AI ecosystem.
 - Administrator-only audit endpoint with metadata-only records for memory and proposal changes.
 - Chat endpoint fails closed with HTTP 503 until an inference backend is explicitly configured.
 
+## Core operating protocol
+
+The intended responsibilities, task/result contract, delegation boundaries, and human-approval rules are documented in [CEZEL Core Protocol v1](docs/CORE_PROTOCOL.md). This is a design specification, not an implemented multi-agent runtime.
+
 ## Local development
 
 ```bash
