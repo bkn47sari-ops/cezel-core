@@ -400,3 +400,19 @@ explicit scope limits. A deterministic message ID makes repeated submissions
 of the same claim and report content idempotent. AI-3 must acknowledge the
 message using its own credential. This return path does not execute a model
 or certify factual or engineering correctness.
+
+
+## AI-3 Final Research Report v1
+
+AI-3 can finalize a synthesized report through
+`POST /internal/research/claims/{claim_key}/finalize-reviewed-report`.
+The request includes the exact report and 1–8 AI-2 technical-review message IDs.
+AI-3 recalculates the canonical SHA-256 fingerprint and accepts only matching
+AI-2 messages addressed to AI-3 that have been acknowledged. Structural report
+checks must pass before finalization. If every AI-2 review passes, the result is
+labelled `ready_for_human_review`; otherwise it is `requires_revision`.
+
+Neither status means factual or engineering correctness has been proven.
+The result always carries `verified: false` and
+`factual_accuracy_verified: false`. This deterministic endpoint does not call
+an AI model and does not replace human approval.
