@@ -12,7 +12,7 @@ CEZEL AI Evolution: the private-first API foundation for the CEZEL AI ecosystem.
 - Human-reviewed evolution proposals. Approval records a decision; it does not execute or deploy code.
 - Administrator-only audit endpoint with metadata-only records for memory and proposal changes.
 - Persistent task registry: `POST /internal/tasks/plan` assigns analysis/software/research tasks to AI-1/AI-2/AI-3; `GET /internal/tasks` lists saved plans; `GET /internal/tasks/{task_id}` retrieves one. Plans are saved but not dispatched or executed.
-- Chat endpoint fails closed with HTTP 503 until an inference backend is explicitly configured.
+- Pluggable inference boundary: `CEZEL_INFERENCE_BACKEND=package.module:function` loads an explicitly installed backend; responses are schema-checked. No model or provider is bundled.
 - Pluggable cooperative worker runner (`python -m worker.runner`) loads an explicitly configured executor before claiming tasks; no model or default executor is bundled.
 
 ## Core operating protocol
@@ -55,6 +55,6 @@ A deployment manifest remains intentionally absent until durable database suppor
 2. Add audit logging for administrative and memory-changing operations without recording secret values or unnecessary user content.
 3. Complete CI verification for the latest commit and a live PostgreSQL deployment test.
 4. Add write controls to the administration panel only after security review.
-5. Connect an approved inference backend only after security and privacy review.
+5. Install and review a self-hosted/custom inference backend, then configure `CEZEL_INFERENCE_BACKEND=package.module:function`; this interface is not itself a trained model.
 
 The project does not claim to contain or train its own foundation model yet. The task planner is a routing scaffold, not an active multi-agent runtime.
