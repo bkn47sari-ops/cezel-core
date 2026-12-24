@@ -1771,6 +1771,20 @@ def sync_consensus_to_knowledge(decision_id: str, limit: int = 100) -> dict[str,
             "verified": False}
 
 
+@app.get("/internal/knowledge/nodes/{node_id}/conflict-summary", dependencies=[Depends(require_token)])
+def knowledge_conflict_summary(node_id: str, limit: int = 100) -> dict[str, object]:
+    if not node_id or len(node_id) > 100:
+        raise HTTPException(status_code=422, detail="Node ID must be 1–100 characters")
+    if limit < 1 or limit > 100:
+        raise HTTPException(status_code=422, detail="Limit must be between 1 and 100")
+    result = storage.summarize_knowledge_conflicts(node_id, limit)
+    if result is None:
+        raise HTTPException(status_code=404, detail="Knowledge node not found")
+    if result["node"]["node_type"] != "research_claim":
+        raise HTTPException(status_code=422, detail="Conflict summaries are only available for research_claim nodes")
+    return result
+
+
 @app.get("/internal/knowledge/nodes/{node_id}/traverse", dependencies=[Depends(require_token)])
 def traverse_knowledge(node_id: str, depth: int = 2, max_nodes: int = 100) -> dict[str, object]:
     if depth < 1 or depth > 5:

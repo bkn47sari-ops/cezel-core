@@ -517,3 +517,15 @@ The search is breadth-first, undirected, and bounded to 1–10 edges. A found
 path returns ordered nodes and edges; an unreachable pair returns
 `found: false`; an unknown endpoint returns 404. The path is a structural
 connection, not proof that the nodes are semantically or factually related.
+
+
+### Knowledge Graph v5: recorded conflict summaries
+
+Administrators can inspect recorded support and contradiction relationships for
+a research-claim node with
+`GET /internal/knowledge/nodes/{node_id}/conflict-summary?limit=100`.
+The result distinguishes recorded_conflict, support_only, contradiction_only,
+and no_recorded_evidence. Related nodes and edge metadata are included within
+the bounded result limit. This is a structural summary of explicitly stored
+`supports` and `contradicts` edges only. It does not create edges, infer
+contradictions from text, perform semantic analysis, or verify factual accuracy.

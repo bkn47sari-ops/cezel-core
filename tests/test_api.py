@@ -2360,6 +2360,47 @@ def test_knowledge_graph_finds_shortest_path(client):
         }
 
 
+
+def test_knowledge_graph_conflict_summary_reports_recorded_relations(client):
+    claim = client.post("/internal/knowledge/nodes", headers=auth(), json={
+        "node_type": "research_claim", "label": "Test claim", "external_ref": "conflict-claim"
+    }).json()["node"]["node_id"]
+    evidence_ids = []
+    for ref in ("conflict-support", "conflict-contradiction"):
+        evidence_ids.append(client.post("/internal/knowledge/nodes", headers=auth(), json={
+            "node_type": "evidence", "label": ref, "external_ref": ref
+        }).json()["node"]["node_id"])
+    for evidence_id, relation in zip(evidence_ids, ("supports", "contradicts")):
+        response = client.post("/internal/knowledge/edges", headers=auth(), json={
+            "source_node_id": evidence_id, "target_node_id": claim, "relation_type": relation
+        })
+        assert response.status_code == 200
+    response = client.get(f"/internal/knowledge/nodes/{claim}/conflict-summary", headers=auth())
+    assert response.status_code == 200
+    body = response.json()
+    assert body["status"] == "recorded_conflict"
+    assert body["support_count"] == 1
+    assert body["contradiction_count"] == 1
+    assert body["supporting_edges"][0]["related_node"]["node_id"] == evidence_ids[0]
+    assert body["contradicting_edges"][0]["related_node"]["node_id"] == evidence_ids[1]
+    assert body["semantic_analysis_performed"] is False
+    assert body["factual_accuracy_verified"] is False
+
+
+def test_knowledge_graph_conflict_summary_limits_and_node_type(client):
+    claim = client.post("/internal/knowledge/nodes", headers=auth(), json={
+        "node_type": "research_claim", "label": "Empty claim", "external_ref": "empty-conflict-claim"
+    }).json()["node"]["node_id"]
+    decision = client.post("/internal/knowledge/nodes", headers=auth(), json={
+        "node_type": "decision", "label": "Not a claim", "external_ref": "not-a-claim"
+    }).json()["node"]["node_id"]
+    assert client.get(f"/internal/knowledge/nodes/{claim}/conflict-summary?limit=101",
+                      headers=auth()).status_code == 422
+    assert client.get(f"/internal/knowledge/nodes/{decision}/conflict-summary",
+                      headers=auth()).status_code == 422
+    assert client.get("/internal/knowledge/nodes/missing/conflict-summary",
+                      headers=auth()).status_code == 404
+
 def test_knowledge_graph_path_unreachable_and_validation(client):
     first = client.post("/internal/knowledge/nodes", headers=auth(),
                         json={"node_type": "decision", "label": "isolated A", "external_ref": "isolated-a"})

@@ -1128,6 +1128,71 @@ def create_knowledge_edge(edge_id, source_node_id, target_node_id, relation_type
     return item
 
 
+
+def summarize_knowledge_conflicts(node_id, limit=100):
+    bounded = max(1, min(int(limit), 100))
+    with connect() as db:
+        node = _execute(db, """SELECT node_id, node_type, label, external_ref, metadata_json, created_at
+            FROM knowledge_nodes WHERE node_id = ?""", (node_id,)).fetchone()
+        if node is None:
+            return None
+        counts = _execute(db, """SELECT relation_type, COUNT(*) AS total
+            FROM knowledge_edges
+            WHERE (source_node_id = ? OR target_node_id = ?)
+              AND relation_type IN ('supports', 'contradicts')
+            GROUP BY relation_type""", (node_id, node_id)).fetchall()
+        rows = _execute(db, """SELECT e.edge_id, e.source_node_id, e.target_node_id,
+            e.relation_type, e.metadata_json, e.created_at,
+            n.node_id AS related_node_id, n.node_type AS related_node_type,
+            n.label AS related_node_label, n.external_ref AS related_node_external_ref,
+            n.metadata_json AS related_node_metadata_json, n.created_at AS related_node_created_at
+            FROM knowledge_edges e
+            JOIN knowledge_nodes n ON n.node_id = CASE
+                WHEN e.source_node_id = ? THEN e.target_node_id ELSE e.source_node_id END
+            WHERE (e.source_node_id = ? OR e.target_node_id = ?)
+              AND e.relation_type IN ('supports', 'contradicts')
+            ORDER BY e.relation_type, e.edge_id LIMIT ?""",
+            (node_id, node_id, node_id, bounded)).fetchall()
+    totals = {row["relation_type"]: row["total"] for row in counts}
+    result_node = dict(node)
+    result_node["metadata"] = json.loads(result_node.pop("metadata_json"))
+    supporting, contradicting = [], []
+    for row in rows:
+        item = dict(row)
+        item["metadata"] = json.loads(item.pop("metadata_json"))
+        item["related_node"] = {
+            "node_id": item.pop("related_node_id"),
+            "node_type": item.pop("related_node_type"),
+            "label": item.pop("related_node_label"),
+            "external_ref": item.pop("related_node_external_ref"),
+            "metadata": json.loads(item.pop("related_node_metadata_json")),
+            "created_at": item.pop("related_node_created_at"),
+        }
+        (supporting if item["relation_type"] == "supports" else contradicting).append(item)
+    support_count = totals.get("supports", 0)
+    contradiction_count = totals.get("contradicts", 0)
+    if support_count and contradiction_count:
+        status = "recorded_conflict"
+    elif support_count:
+        status = "support_only"
+    elif contradiction_count:
+        status = "contradiction_only"
+    else:
+        status = "no_recorded_evidence"
+    return {
+        "node": result_node,
+        "status": status,
+        "support_count": support_count,
+        "contradiction_count": contradiction_count,
+        "supporting_edges": supporting,
+        "contradicting_edges": contradicting,
+        "returned_edge_count": len(rows),
+        "limit": bounded,
+        "truncated": len(rows) < support_count + contradiction_count,
+        "semantic_analysis_performed": False,
+        "factual_accuracy_verified": False,
+    }
+
 def get_knowledge_neighborhood(node_id, limit=50):
     bounded = max(1, min(limit, 100))
     with connect() as db:
