@@ -17,7 +17,7 @@ def test_migrations_are_recorded_and_idempotent(tmp_path, monkeypatch):
             ).fetchall()
         ]
 
-    assert versions == [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15]
+    assert versions == [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16]
     assert storage.get_memory("AI-1", "migration-check")["content"] == saved["content"]
 
 
@@ -66,3 +66,17 @@ def test_decision_reviews_are_append_only_and_scoped(tmp_path, monkeypatch):
         "review-1", "review-2"
     ]
     assert storage.list_decision_reviews("missing") == []
+
+
+def test_knowledge_graph_storage_is_idempotent_and_traversable(tmp_path, monkeypatch):
+    monkeypatch.setattr(storage,"DATABASE_URL","")
+    monkeypatch.setattr(storage,"DB_PATH",str(tmp_path/"knowledge-graph.db"))
+    storage.initialize()
+    one=storage.create_knowledge_node("n1","decision","Decision","d-1",{})
+    two=storage.create_knowledge_node("n2","evidence","Evidence","e-1",{})
+    assert one["node_id"]=="n1" and two["node_id"]=="n2"
+    assert storage.create_knowledge_node("n3","decision","Duplicate","d-1",{}) is None
+    assert storage.create_knowledge_edge("edge1","n1","n2","references",{})["edge_id"]=="edge1"
+    assert storage.create_knowledge_edge("edge2","n1","n2","references",{}) is None
+    assert storage.get_knowledge_neighborhood("n1")["outgoing"][0]["node"]["node_id"]=="n2"
+    assert storage.get_knowledge_neighborhood("missing") is None

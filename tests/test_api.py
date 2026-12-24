@@ -2215,3 +2215,40 @@ def test_decision_outcome_summary_requires_admin(client, monkeypatch):
     monkeypatch.setenv("CEZEL_API_TOKEN", "admin-secret")
     response = client.get("/internal/consensus/decision-1/outcome-summary")
     assert response.status_code == 401
+
+
+def test_knowledge_graph_creates_nodes_edges_and_reads_one_hop(client):
+    a=client.post("/internal/knowledge/nodes",headers=auth(),json={
+        "node_type":"decision","label":"Release decision","external_ref":"release-7"})
+    b=client.post("/internal/knowledge/nodes",headers=auth(),json={
+        "node_type":"evidence","label":"Evidence record","external_ref":"evidence-9"})
+    assert a.status_code==200 and b.status_code==200
+    source=a.json()["node"]["node_id"]; target=b.json()["node"]["node_id"]
+    edge=client.post("/internal/knowledge/edges",headers=auth(),json={
+        "source_node_id":source,"target_node_id":target,"relation_type":"references"})
+    assert edge.status_code==200
+    graph=client.get(f"/internal/knowledge/nodes/{source}/neighborhood",headers=auth())
+    assert graph.status_code==200
+    assert graph.json()["outgoing"][0]["node"]["node_id"]==target
+    assert graph.json()["traversal_depth"]==1
+
+
+def test_knowledge_graph_rejects_duplicates_self_edges_and_unauthorized_access(client):
+    payload={"node_type":"decision","label":"Decision","external_ref":"same-ref"}
+    created=client.post("/internal/knowledge/nodes",headers=auth(),json=payload)
+    duplicate=client.post("/internal/knowledge/nodes",headers=auth(),json=payload)
+    assert created.status_code==200 and duplicate.status_code==409
+    node_id=created.json()["node"]["node_id"]
+    self_edge=client.post("/internal/knowledge/edges",headers=auth(),json={
+        "source_node_id":node_id,"target_node_id":node_id,"relation_type":"references"})
+    denied=client.get(f"/internal/knowledge/nodes/{node_id}/neighborhood")
+    assert self_edge.status_code==422 and denied.status_code==401
+
+
+def test_knowledge_graph_rejects_missing_nodes_and_oversized_metadata(client):
+    missing=client.post("/internal/knowledge/edges",headers=auth(),json={
+        "source_node_id":"missing-a","target_node_id":"missing-b","relation_type":"supports"})
+    oversized=client.post("/internal/knowledge/nodes",headers=auth(),json={
+        "node_type":"evidence","label":"Large metadata","metadata":{"blob":"x"*9000}})
+    assert missing.status_code==404
+    assert oversized.status_code==413

@@ -457,3 +457,24 @@ does not automatically modify models, prompts, code, or future decisions.
 ## Decision outcome summary
 
 Administrators can retrieve a bounded summary of up to 100 consensus evaluations for a decision through `GET /internal/consensus/{decision_id}/outcome-summary`. The response counts human-recorded review outcomes (successful, unsuccessful, mixed, unknown). These counts describe recorded assessments only; they do not establish factual accuracy, model quality, or causal impact.
+
+
+## CEZEL Knowledge Graph v1
+
+Migration 16 adds normalized `knowledge_nodes` and `knowledge_edges` tables.
+Administrators create typed nodes through `POST /internal/knowledge/nodes`,
+connect existing nodes through `POST /internal/knowledge/edges`, and inspect
+a bounded one-hop neighborhood through
+`GET /internal/knowledge/nodes/{node_id}/neighborhood`.
+
+Node types: core, decision, research_claim, evidence, task, and
+consensus_evaluation. Relation types: supports, contradicts, reviewed_by,
+produced, depends_on, participates_in, and references. Duplicate external
+identities and duplicate edges are rejected. Metadata is capped at 8 KiB per
+node or edge; neighborhood limits are capped at 100 incoming and 100 outgoing
+edges. Writes are audited and all routes require administrator authentication.
+
+This is a structured relationship store, not a semantic reasoning engine.
+It does not extract entities, infer relationships, traverse multiple hops,
+resolve contradictions, or verify facts. Metadata should contain compact
+attributes and references, never credentials or raw source documents.
