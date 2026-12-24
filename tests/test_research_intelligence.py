@@ -38,3 +38,41 @@ def test_structured_claim_values_use_stable_comparison():
     ])
     assert result["max_distinct_hosts_supporting_one_value"] == 2
     assert result["status"] == "multiple_distinct_hosts"
+
+from app.research_intelligence import assess_evidence_metadata, assess_claim_evidence_quality
+
+
+def test_metadata_score_rewards_traceability_without_claiming_truth():
+    result = assess_evidence_metadata({
+        "url": "https://example.org/report", "title": "Annual report",
+        "publisher": "Example publisher", "published_at": "2026-12-20",
+        "content_sha256": "a" * 64, "support_status": "textual_value_match",
+        "evidence_excerpt": "Revenue was 10.",
+    })
+    assert result["score"] == 100
+    assert result["label"] == "complete"
+    assert result["factual_accuracy_verified"] is False
+    assert result["source_credibility_verified"] is False
+
+
+def test_missing_or_invalid_metadata_receives_no_points_for_failed_checks():
+    result = assess_evidence_metadata({
+        "url": "http://127.0.0.1/private", "title": "", "publisher": None,
+        "published_at": "yesterday", "content_sha256": "not-a-hash",
+        "support_status": "excerpt_found_value_not_found", "evidence_excerpt": "",
+    })
+    assert result["score"] == 0
+    assert result["label"] == "sparse"
+
+
+def test_quality_summary_handles_empty_evidence():
+    result = assess_claim_evidence_quality([])
+    assert result["entry_count"] == 0
+    assert result["average_score"] is None
+
+
+def test_quality_summary_reports_each_evidence_item():
+    result = assess_claim_evidence_quality([{"evidence_id": "ev-1", "url": "https://example.org"}])
+    assert result["entry_count"] == 1
+    assert result["entries"][0]["evidence_id"] == "ev-1"
+    assert result["entries"][0]["factual_accuracy_verified"] is False
