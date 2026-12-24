@@ -1110,3 +1110,33 @@ def test_core_message_cannot_be_acknowledged_twice(client, monkeypatch):
     headers = {"Authorization": "Bearer ai-two-secret"}
     assert client.post(url, headers=headers).status_code == 200
     assert client.post(url, headers=headers).status_code == 409
+
+
+def test_core_validation_endpoint_requires_core_token_and_returns_report(client, monkeypatch):
+    monkeypatch.setenv("CEZEL_AI_1_TOKEN", "ai-one-secret")
+    payload = {
+        "summary": "Reviewed",
+        "assumptions": ["Inputs are correct"],
+        "reasoning_steps": ["Check values"],
+        "claims": {"answer": 42},
+        "open_questions": ["Confirm source"],
+    }
+    denied = client.post("/internal/validation/AI-1/result", json=payload)
+    assert denied.status_code == 401
+
+    accepted = client.post(
+        "/internal/validation/AI-1/result",
+        headers={"Authorization": "Bearer ai-one-secret"},
+        json=payload,
+    )
+    assert accepted.status_code == 200
+    assert accepted.json()["status"] == "accepted"
+
+    rejected = client.post(
+        "/internal/validation/AI-1/result",
+        headers={"Authorization": "Bearer ai-one-secret"},
+        json={"summary": "Incomplete"},
+    )
+    assert rejected.status_code == 200
+    assert rejected.json()["status"] == "rejected"
+    assert rejected.json()["errors"]
