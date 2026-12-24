@@ -9,7 +9,7 @@ from fastapi import Depends, FastAPI, Header, HTTPException
 from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field
 
-from app import adaptive_improvement, aggregation, inference, intelligence, orchestrator, research, self_evaluation, storage, validation
+from app import adaptive_improvement, aggregation, inference, intelligence, orchestrator, research, research_access, self_evaluation, storage, validation
 
 Core = Literal["AI-1", "AI-2", "AI-3"]
 
@@ -64,6 +64,10 @@ class ResearchSource(BaseModel):
 class ResearchRequest(BaseModel):
     objective: str = Field(min_length=5, max_length=4000)
     sources: list[ResearchSource] = Field(default_factory=list, max_length=30)
+
+
+class ResearchSourcePolicyRequest(BaseModel):
+    url: str = Field(min_length=1, max_length=2048)
 
 class WorkerClaimRequest(BaseModel):
     worker_id: str = Field(min_length=3, max_length=80, pattern=r"^[a-zA-Z0-9._-]+$")
@@ -607,6 +611,27 @@ def analyze_research_sources(
         f"source_count:{len(request.sources)}",
     )
     return {"report": report, "execution": "metadata_analysis_only"}
+
+
+@app.post("/internal/research/source-policy")
+def research_source_policy(
+    request: ResearchSourcePolicyRequest,
+    authorization: str | None = Header(default=None),
+) -> dict[str, object]:
+    require_core_token("AI-3", authorization)
+    allowed_hosts = {
+        host.strip().casefold()
+        for host in os.getenv("CEZEL_RESEARCH_ALLOWED_HOSTS", "").split(",")
+        if host.strip()
+    }
+    result = research_access.assess_source_url(request.url, allowed_hosts)
+    storage.record_audit_event(
+        "research.source_policy_checked",
+        _core_actor_scope("AI-3", authorization),
+        "AI-3",
+        str(result["reason"]),
+    )
+    return {"policy": result}
 
 
 @app.get("/internal/audit", dependencies=[Depends(require_token)])
