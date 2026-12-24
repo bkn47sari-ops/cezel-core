@@ -416,3 +416,18 @@ Neither status means factual or engineering correctness has been proven.
 The result always carries `verified: false` and
 `factual_accuracy_verified: false`. This deterministic endpoint does not call
 an AI model and does not replace human approval.
+
+
+## Three-Core Consensus v1
+
+Each core may submit one or more explicitly identified ballots through
+`POST /internal/consensus/{decision_id}/ballots`. A valid AI-1, AI-2, or AI-3
+core credential determines the sender identity; ballots are delivered to AI-1
+and must be acknowledged before counting. AI-1 evaluates 2–3 acknowledged
+ballot message IDs through `POST /internal/consensus/{decision_id}/evaluate`.
+
+The deterministic rule is a strict majority over exact case-insensitive decision
+strings. A tie returns `no_consensus`. Only one ballot per core is accepted in
+an evaluation. The mechanism does not infer semantic equivalence, apply weights,
+verify facts, or grant automatic approval. Ballot submission is idempotent for
+identical content and decision IDs.
