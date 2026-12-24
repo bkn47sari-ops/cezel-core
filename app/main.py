@@ -938,12 +938,12 @@ def handoff_research_claim_to_ai1(
         raise HTTPException(status_code=404, detail="No stored evidence for this claim")
 
     evidence_packet = []
-    for entry in comparison["entries"][:20]:
+    for entry in comparison["entries"][:8]:
         evidence_packet.append({
             "evidence_id": entry.get("evidence_id"),
-            "url": entry.get("url"),
-            "title": entry.get("title"),
-            "publisher": entry.get("publisher"),
+            "url": str(entry.get("url") or "")[:500],
+            "title": str(entry.get("title") or "")[:160],
+            "publisher": str(entry.get("publisher") or "")[:100],
             "published_at": entry.get("published_at"),
             "submitted_value": entry.get("value"),
             "support_status": entry.get("support_status") or "unassessed",
@@ -957,13 +957,13 @@ def handoff_research_claim_to_ai1(
         "evidence_included": len(evidence_packet),
         "evidence": evidence_packet,
         "source_independence": research_intelligence.analyze_source_independence(
-            comparison["entries"]
+            comparison["entries"][:8]
         ),
         "evidence_quality": research_intelligence.assess_claim_evidence_quality(
-            comparison["entries"]
+            comparison["entries"][:8]
         ),
         "contradiction_analysis": research_intelligence.analyze_claim_contradictions(
-            comparison["entries"]
+            comparison["entries"][:8]
         ),
         "review_contract": {
             "recipient": "AI-1",
