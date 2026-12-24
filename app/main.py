@@ -233,9 +233,22 @@ def worker_heartbeat(task_id: str, request: WorkerHeartbeatRequest) -> dict[str,
     storage.record_audit_event("task.heartbeat", request.worker_id, task["assigned_core"], task_id)
     return {
         "task": task,
+        "cancel_requested": bool(task.get("cancel_requested")),
         "execution": "not_started",
-        "message": "Worker lease renewed. Inference and task execution have not started.",
+        "message": "Worker lease renewed. Check cancel_requested before continuing work.",
     }
+
+
+@app.post("/internal/worker/{task_id}/cancelled", dependencies=[Depends(require_worker_token)])
+def worker_acknowledge_cancellation(task_id: str, request: WorkerHeartbeatRequest) -> dict[str, object]:
+    task = storage.acknowledge_task_cancellation(task_id, request.worker_id)
+    if task is None:
+        existing = storage.get_task(task_id)
+        if existing is None:
+            raise HTTPException(status_code=404, detail="Task not found")
+        raise HTTPException(status_code=409, detail="No active cancellation request owned by this worker")
+    storage.record_audit_event("task.cancel_acknowledged", request.worker_id, task["assigned_core"], task_id)
+    return {"task": task, "message": "Worker acknowledged cancellation and released its lease."}
 
 
 @app.post("/internal/worker/{task_id}/complete", dependencies=[Depends(require_worker_token)])
@@ -275,13 +288,17 @@ def cancel_task(task_id: str) -> dict[str, object]:
         ["planned_not_dispatched", "queued_waiting_for_worker"],
         "cancelled",
     )
-    if task is None:
-        existing = storage.get_task(task_id)
-        if existing is None:
-            raise HTTPException(status_code=404, detail="Task not found")
-        raise HTTPException(status_code=409, detail=f"Task cannot be cancelled from status: {existing['status']}")
-    storage.record_audit_event("task.cancel", "admin", task["assigned_core"], task_id)
-    return {"task": task, "message": "Task cancelled. No worker execution was performed."}
+    if task is not None:
+        storage.record_audit_event("task.cancel", "admin", task["assigned_core"], task_id)
+        return {"task": task, "message": "Task cancelled before worker execution."}
+    task = storage.request_task_cancellation(task_id)
+    if task is not None:
+        storage.record_audit_event("task.cancel_requested", "admin", task["assigned_core"], task_id)
+        return {"task": task, "message": "Cancellation requested. The worker must acknowledge it."}
+    existing = storage.get_task(task_id)
+    if existing is None:
+        raise HTTPException(status_code=404, detail="Task not found")
+    raise HTTPException(status_code=409, detail=f"Task cannot be cancelled from status: {existing['status']}")
 
 
 @app.post("/internal/chat", dependencies=[Depends(require_token)])
