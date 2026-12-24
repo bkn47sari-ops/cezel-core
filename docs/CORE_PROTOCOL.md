@@ -1,0 +1,68 @@
+# CEZEL Core Protocol v1
+
+## Status
+This document defines the intended operating contract for the three CEZEL cores. It is a design specification, not an implemented multi-agent runtime. The current API has core-scoped memory authentication and storage, but it does not yet execute core-to-core messages or model inference.
+
+## Core identities and responsibilities
+
+| Core | Primary responsibility | Expected outputs |
+|---|---|---|
+| AI-1 | Analysis, logic, mathematics, planning | Problem decomposition, calculations, plans, decision rationale |
+| AI-2 | Software, coding, engineering | Designs, code proposals, tests, technical reviews |
+| AI-3 | Research, creativity, strategy | Research briefs, alternatives, risk analysis, strategic proposals |
+
+A core may contribute outside its primary domain when explicitly assigned, but its identity and authorization scope do not change.
+
+## Operating contract
+
+Every future core task must carry:
+- `task_id`: unique identifier.
+- `requested_by`: authenticated principal or orchestrator identity.
+- `assigned_core`: AI-1, AI-2, or AI-3.
+- `objective`: bounded task statement.
+- `input_refs`: explicit references to data the core is allowed to use.
+- `constraints`: limits, exclusions, and required output format.
+- `created_at` and `deadline`: timestamps where applicable.
+
+Every result must carry:
+- `task_id` and `core`.
+- `status`: completed, blocked, or failed.
+- `summary`: concise result.
+- `artifacts`: explicit output references, never implicit file access.
+- `assumptions` and `limitations`.
+- `validation`: checks performed and their outcomes.
+
+This contract is a future schema. No task queue or result endpoint is implemented yet.
+
+## Isolation and delegation
+
+1. Each core receives only the input references explicitly granted to its task.
+2. A core must not read, write, or delete another core's private memory using its own credential.
+3. Cross-core delegation must pass through a future authenticated orchestrator. Direct core-to-core credentials or unrestricted database access are prohibited.
+4. Delegation must specify the minimum necessary context. Private memory is not automatically copied to another core.
+5. The receiving core returns a result to the orchestrator; the orchestrator decides whether to share it with the requester.
+6. Admin credentials remain administrative and must never be embedded in a core runtime.
+
+## Authority and safety boundaries
+
+- Cores may analyze, draft, test, and propose.
+- Cores may not deploy code, change production configuration, rotate credentials, grant permissions, or alter another core's memory.
+- Any production change requires isolated execution, automated tests, security review, explicit human approval, versioned release, and rollback plan.
+- A proposal marked approved records a human decision only. It is not an execution command.
+- Missing inference, storage, or authorization dependencies must fail closed. The system must not invent model output or claim a task succeeded without evidence.
+
+## Future implementation sequence
+
+1. Define and validate task/result schemas.
+2. Implement an authenticated orchestrator with a narrow delegation API.
+3. Add per-task authorization and audit events.
+4. Add isolated execution queues and timeouts.
+5. Add integration tests for cross-core access denial, delegated context boundaries, replay protection, and failure handling.
+6. Only then connect approved inference runtimes.
+
+## Non-goals for v1
+
+- No autonomous production changes.
+- No shared unrestricted memory.
+- No direct core-to-core database connections.
+- No assumption that the three core identities represent three separately trained models.
