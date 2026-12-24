@@ -42,3 +42,64 @@ def analyze_source_independence(entries: list[dict[str, object]]) -> dict[str, o
         "status": status,
         "organizational_independence_verified": False,
     }
+
+import re
+from datetime import date, datetime
+
+_HASH_RE = re.compile(r"^[a-fA-F0-9]{64}$")
+
+
+def assess_evidence_metadata(entry: dict) -> dict:
+    """Score metadata traceability only; this is not a source credibility score."""
+    parsed = urlsplit(str(entry.get("url") or ""))
+    checks = {
+        "https_url": (parsed.scheme.casefold() == "https" and bool(parsed.hostname), 20),
+        "title_present": (bool(str(entry.get("title") or "").strip()), 20),
+        "publisher_present": (bool(str(entry.get("publisher") or "").strip()), 15),
+        "publication_date_parseable": (_parse_date(entry.get("published_at")), 15),
+        "sha256_fingerprint_valid": (bool(_HASH_RE.fullmatch(str(entry.get("content_sha256") or ""))), 15),
+        "claim_excerpt_matched": (entry.get("support_status") == "textual_value_match" and bool(str(entry.get("evidence_excerpt") or "").strip()), 15),
+    }
+    score = sum(weight for passed, weight in checks.values() if passed)
+    return {
+        "score": score,
+        "label": "complete" if score >= 85 else "partial" if score >= 50 else "sparse",
+        "checks": {name: {"passed": passed, "points": weight} for name, (passed, weight) in checks.items()},
+        "meaning": "metadata_and_traceability_only",
+        "factual_accuracy_verified": False,
+        "source_credibility_verified": False,
+    }
+
+
+def _parse_date(value: object) -> bool:
+    if not isinstance(value, str) or not value.strip():
+        return False
+    candidate = value.strip()
+    try:
+        date.fromisoformat(candidate)
+        return True
+    except ValueError:
+        try:
+            datetime.fromisoformat(candidate.replace("Z", "+00:00"))
+            return True
+        except ValueError:
+            return False
+
+
+def assess_claim_evidence_quality(entries: list[dict]) -> dict:
+    assessments = [
+        {"evidence_id": entry.get("evidence_id"), **assess_evidence_metadata(entry)}
+        for entry in entries
+    ]
+    scores = [item["score"] for item in assessments]
+    return {
+        "entry_count": len(assessments),
+        "average_score": round(sum(scores) / len(scores), 1) if scores else None,
+        "entries": assessments,
+        "meaning": "metadata_and_traceability_only",
+        "limitations": [
+            "A high score does not mean the source is reliable or the claim is true.",
+            "Publisher labels and publication dates are caller-supplied metadata.",
+            "A textual excerpt match does not establish semantic support or context.",
+        ],
+    }
