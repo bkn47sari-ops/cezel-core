@@ -9,7 +9,7 @@ from fastapi import Depends, FastAPI, Header, HTTPException
 from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field
 
-from app import adaptive_improvement, aggregation, inference, intelligence, orchestrator, research, research_access, research_dns, research_reader, self_evaluation, storage, validation
+from app import adaptive_improvement, aggregation, inference, intelligence, orchestrator, research, research_access, research_dns, research_fetch, research_reader, self_evaluation, storage, validation
 
 Core = Literal["AI-1", "AI-2", "AI-3"]
 
@@ -69,6 +69,12 @@ class ResearchRequest(BaseModel):
 class ResearchSourcePolicyRequest(BaseModel):
     url: str = Field(min_length=1, max_length=2048)
 
+
+
+
+
+class ResearchFetchRequest(BaseModel):
+    url: str = Field(min_length=1, max_length=2048)
 
 
 class ResearchHtmlExtractRequest(BaseModel):
@@ -695,6 +701,53 @@ def research_extract_html(
             "The API did not fetch the URL; HTML was supplied in the request.",
             "Extracted text is unverified and may contain misleading content.",
             "No automatic source credibility or factual accuracy assessment is performed.",
+        ],
+    }
+
+
+@app.post("/internal/research/fetch")
+def research_fetch_source(
+    request: ResearchFetchRequest,
+    authorization: str | None = Header(default=None),
+) -> dict[str, object]:
+    require_core_token("AI-3", authorization)
+    allowed_hosts = {
+        host.strip().casefold()
+        for host in os.getenv("CEZEL_RESEARCH_ALLOWED_HOSTS", "").split(",")
+        if host.strip()
+    }
+    try:
+        fetched = research_fetch.fetch_html(request.url, allowed_hosts)
+        extracted = research_reader.extract_html_text(fetched.pop("html_content"))
+    except research_fetch.ResearchFetchError as exc:
+        reason = str(exc)
+        status_code = 403 if reason in {
+            "https_required", "host_not_allowlisted", "ip_literal_blocked",
+            "local_hostname_blocked", "invalid_host_or_userinfo",
+            "nonstandard_port_blocked",
+        } else 502
+        if reason == "response_too_large":
+            status_code = 413
+        raise HTTPException(status_code=status_code, detail=reason)
+    except ValueError as exc:
+        raise HTTPException(status_code=502, detail="Source processing failed") from exc
+
+    storage.record_audit_event(
+        "research.source_fetched",
+        _core_actor_scope("AI-3", authorization),
+        "AI-3",
+        str(fetched["downloaded_bytes"]),
+    )
+    return {
+        "execution": "bounded_https_fetch_and_local_extraction",
+        "source": fetched,
+        "extraction": extracted,
+        "limitations": [
+            "Only allowlisted HTTPS hosts resolving exclusively to globally routable IP addresses are fetched.",
+            "The connection is pinned to a vetted IP while TLS hostname verification remains enabled.",
+            "Redirects are rejected, not followed.",
+            "Only HTML content types are accepted and response size is capped at 1 MB.",
+            "Extracted source text is not independently verified for truth or credibility.",
         ],
     }
 
