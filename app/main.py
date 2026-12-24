@@ -1,5 +1,6 @@
 import os
 import secrets
+import uuid
 from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Literal
@@ -30,6 +31,12 @@ app = FastAPI(
 class ChatRequest(BaseModel):
     core: Core = "AI-1"
     message: str = Field(min_length=1, max_length=12000)
+
+
+class TaskPlanRequest(BaseModel):
+    task_type: Literal["analysis", "software", "research"]
+    objective: str = Field(min_length=5, max_length=4000)
+    constraints: list[str] = Field(default_factory=list, max_length=20)
 
 
 class MemoryWrite(BaseModel):
@@ -116,6 +123,27 @@ def models() -> dict[str, object]:
         ],
         "provider": os.getenv("CEZEL_MODEL_PROVIDER", "none"),
         "inference_ready": False,
+    }
+
+
+@app.post("/internal/tasks/plan", dependencies=[Depends(require_token)])
+def plan_task(request: TaskPlanRequest) -> dict[str, object]:
+    assignments = {
+        "analysis": ("AI-1", "analysis, logic, mathematics and planning"),
+        "software": ("AI-2", "software, coding and engineering"),
+        "research": ("AI-3", "research, creativity and strategy"),
+    }
+    assigned_core, role = assignments[request.task_type]
+    return {
+        "task_id": str(uuid.uuid4()),
+        "status": "planned_not_dispatched",
+        "task_type": request.task_type,
+        "assigned_core": assigned_core,
+        "core_role": role,
+        "objective": request.objective,
+        "constraints": request.constraints,
+        "execution": "blocked",
+        "reason": "Core inference runtime is not configured; no model was called.",
     }
 
 
