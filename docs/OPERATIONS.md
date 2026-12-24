@@ -47,3 +47,10 @@ A successful `/health` response checks application availability, not backup inte
 Tasks are first saved as `planned_not_dispatched`. An administrator may explicitly move one to `queued_waiting_for_worker` using `POST /internal/tasks/{task_id}/queue`. This is only a durable queue state: there is currently no worker process, inference runtime, or automatic dispatch. The API explicitly reports that execution has not started.
 
 An administrator may cancel a task while it is `planned_not_dispatched` or `queued_waiting_for_worker` using `POST /internal/tasks/{task_id}/cancel`. Invalid transitions return HTTP 409; unknown task IDs return HTTP 404. Queue and cancellation actions create metadata-only audit events. A future worker must claim tasks atomically and introduce explicit running/completed/failed states before any execution is represented.
+
+
+## Worker leases
+
+Migration 4 adds worker ownership, lease expiry, and attempt counters to tasks. A worker authenticates with the separate `CEZEL_WORKER_TOKEN` and calls `POST /internal/worker/claim` with a validated worker ID. The API attempts to lease the oldest queued task for 120 seconds. A second worker cannot claim the same unexpired task. An expired lease may be reclaimed, incrementing the attempt counter.
+
+A successful claim changes status to `worker_claimed`, but it does not execute the task or call an AI model. No background worker process is deployed yet. Configure a strong, unique worker token only in the runtime secret store; never commit it to Git.
