@@ -546,3 +546,85 @@ def test_worker_heartbeat_requires_worker_authentication(client):
         json={"worker_id": "worker-test"},
     )
     assert response.status_code == 401
+
+
+
+def test_worker_can_complete_owned_task_and_store_result(client):
+    task_id = _create_analysis_task(client)
+    assert client.post(f"/internal/tasks/{task_id}/queue", headers=auth()).status_code == 200
+    assert client.post(
+        "/internal/worker/claim",
+        headers=worker_auth(),
+        json={"worker_id": "worker-finisher"},
+    ).status_code == 200
+
+    response = client.post(
+        f"/internal/worker/{task_id}/complete",
+        headers=worker_auth(),
+        json={"worker_id": "worker-finisher", "result": {"summary": "validated"}},
+    )
+    assert response.status_code == 200
+    assert response.json()["task"]["status"] == "completed"
+    assert response.json()["task"]["result"] == {"summary": "validated"}
+    assert response.json()["task"]["finished_at"]
+
+
+def test_worker_cannot_complete_another_workers_task(client):
+    task_id = _create_analysis_task(client)
+    assert client.post(f"/internal/tasks/{task_id}/queue", headers=auth()).status_code == 200
+    assert client.post(
+        "/internal/worker/claim",
+        headers=worker_auth(),
+        json={"worker_id": "worker-owner"},
+    ).status_code == 200
+
+    response = client.post(
+        f"/internal/worker/{task_id}/complete",
+        headers=worker_auth(),
+        json={"worker_id": "worker-other", "result": {"summary": "forged"}},
+    )
+    assert response.status_code == 409
+
+
+def test_worker_can_fail_owned_task(client):
+    task_id = _create_analysis_task(client)
+    assert client.post(f"/internal/tasks/{task_id}/queue", headers=auth()).status_code == 200
+    assert client.post(
+        "/internal/worker/claim",
+        headers=worker_auth(),
+        json={"worker_id": "worker-failer"},
+    ).status_code == 200
+
+    response = client.post(
+        f"/internal/worker/{task_id}/fail",
+        headers=worker_auth(),
+        json={"worker_id": "worker-failer", "error_message": "executor unavailable"},
+    )
+    assert response.status_code == 200
+    assert response.json()["task"]["status"] == "failed"
+    assert response.json()["task"]["error_message"] == "executor unavailable"
+
+
+def test_worker_finish_requires_worker_authentication(client):
+    response = client.post(
+        "/internal/worker/unknown/complete",
+        json={"worker_id": "worker-test", "result": {}},
+    )
+    assert response.status_code == 401
+
+
+def test_completed_task_cannot_be_completed_twice(client):
+    task_id = _create_analysis_task(client)
+    assert client.post(f"/internal/tasks/{task_id}/queue", headers=auth()).status_code == 200
+    assert client.post(
+        "/internal/worker/claim",
+        headers=worker_auth(),
+        json={"worker_id": "worker-once"},
+    ).status_code == 200
+    payload = {"worker_id": "worker-once", "result": {"ok": True}}
+    assert client.post(
+        f"/internal/worker/{task_id}/complete", headers=worker_auth(), json=payload
+    ).status_code == 200
+    assert client.post(
+        f"/internal/worker/{task_id}/complete", headers=worker_auth(), json=payload
+    ).status_code == 409
