@@ -231,3 +231,26 @@ def test_readiness_returns_service_unavailable_when_database_check_fails(client,
     assert response.status_code == 503
     assert response.json()["detail"] == "Database is not ready"
 
+def test_readiness_returns_service_unavailable_when_database_raises(client, monkeypatch):
+    def unavailable():
+        raise RuntimeError("database connection failed")
+
+    monkeypatch.setattr(storage, "check_connection", unavailable)
+    response = client.get("/ready")
+    assert response.status_code == 503
+    assert response.json()["detail"] == "Database is not ready"
+
+
+def test_audit_endpoint_enforces_maximum_limit(client):
+    for index in range(3):
+        response = client.put(
+            "/internal/memory",
+            headers=auth(),
+            json={"core": "AI-1", "key": f"audit-{index}", "content": "metadata only"},
+        )
+        assert response.status_code == 200
+
+    response = client.get("/internal/audit?limit=999999", headers=auth())
+    assert response.status_code == 200
+    assert len(response.json()["events"]) <= 500
+
