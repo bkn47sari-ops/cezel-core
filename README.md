@@ -175,3 +175,15 @@ and protocol checks. The engine does not assess engineering correctness,
 semantic reasoning, source credibility, or factual truth, and it does not run
 an AI model. The report is supplied by the caller and is not loaded from a
 trusted persisted report record.
+
+
+## AI-2 to AI-3 Technical Review Return v1
+
+AI-2 can return its deterministic technical review through
+`POST /internal/research/claims/{claim_key}/technical-review/return-to-ai3`.
+The message is routed to AI-3's authenticated inbox and includes a SHA-256
+fingerprint of the exact submitted report, the structural review result, and
+explicit scope limits. A deterministic message ID makes repeated submissions
+of the same claim and report content idempotent. AI-3 must acknowledge the
+message using its own credential. This return path does not execute a model
+or certify factual or engineering correctness.
