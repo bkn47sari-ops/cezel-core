@@ -258,17 +258,16 @@ def list_core_messages(recipient_core: str, limit: int = 100) -> list[dict[str, 
 
 def acknowledge_core_message(message_id: str, recipient_core: str) -> dict[str, Any] | None:
     with connect() as db:
-        _execute(
+        cursor = _execute(
             db,
             """UPDATE core_messages
                SET status = 'acknowledged', acknowledged_at = CURRENT_TIMESTAMP
                WHERE message_id = ? AND recipient_core = ? AND status = 'pending'""",
             (message_id, recipient_core),
         )
-    message = get_core_message(message_id)
-    if message is None or message["recipient_core"] != recipient_core or message["status"] != "acknowledged":
-        return None
-    return message
+        if cursor.rowcount == 0:
+            return None
+    return get_core_message(message_id)
 
 
 def create_proposal(core: str, title: str, description: str) -> dict[str, Any]:
