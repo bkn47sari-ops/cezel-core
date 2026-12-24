@@ -1058,6 +1058,58 @@ def submit_ai1_research_review(
     }
 
 
+@app.post("/internal/research/reviews/{message_id}/return-to-ai3")
+def return_ai1_research_review_to_ai3(
+    message_id: str,
+    authorization: str | None = Header(default=None),
+) -> dict[str, object]:
+    require_core_token("AI-1", authorization)
+    review_record = storage.get_research_review(message_id)
+    if review_record is None:
+        raise HTTPException(status_code=404, detail="Research review not found")
+    original = storage.get_core_message(message_id)
+    if (
+        original is None
+        or original["sender_core"] != "AI-3"
+        or original["recipient_core"] != "AI-1"
+        or original["payload"].get("message_type") != "research_independent_review_request"
+        or original["status"] != "acknowledged"
+    ):
+        raise HTTPException(status_code=409, detail="Original acknowledged AI-3 handoff is unavailable")
+    payload = {
+        "message_type": "research_independent_review_result",
+        "protocol_version": 1,
+        "original_message_id": message_id,
+        "claim_key": review_record["claim_key"],
+        "review": review_record["review"],
+        "review_contract": {
+            "reviewer": "AI-1",
+            "verified": False,
+            "interpretation": "Independent assessment only; not factual verification.",
+            "recipient_action": "AI-3 may incorporate disagreements and caveats into a revised research report.",
+        },
+    }
+    if len(json.dumps(payload, ensure_ascii=False).encode("utf-8")) > 16384:
+        raise HTTPException(status_code=413, detail="Research review return exceeds 16 KiB")
+    outbound_id = str(uuid.uuid4())
+    message = storage.create_research_review_return(message_id, outbound_id, payload)
+    if message is None:
+        raise HTTPException(status_code=409, detail="This research review has already been returned to AI-3")
+    storage.record_audit_event(
+        "research.ai1_review_returned",
+        _core_actor_scope("AI-1", authorization),
+        "AI-3",
+        outbound_id,
+    )
+    return {
+        "message": message,
+        "delivery": "pending_acknowledgement",
+        "execution": "message_recorded",
+        "verified": False,
+        "note": "AI-3 must read this reply using its own credential; no model was called.",
+    }
+
+
 @app.get("/internal/research/reviews/{message_id}")
 def get_ai1_research_review(
     message_id: str,
