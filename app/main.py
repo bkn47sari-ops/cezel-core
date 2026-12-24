@@ -12,7 +12,7 @@ from fastapi import Depends, FastAPI, Header, HTTPException
 from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field
 
-from app import adaptive_improvement, aggregation, inference, intelligence, orchestrator, research, research_access, research_dns, research_fetch, research_reader, research_intelligence, self_evaluation, storage, validation
+from app import adaptive_improvement, aggregation, inference, intelligence, orchestrator, research, research_access, research_contextual, research_dns, research_fetch, research_reader, research_intelligence, self_evaluation, storage, validation
 
 Core = Literal["AI-1", "AI-2", "AI-3"]
 
@@ -923,6 +923,54 @@ def compare_research_claims(
         comparison["entries"]
     )
     return {"comparison": comparison}
+
+
+@app.post("/internal/research/claims/{claim_key}/contextual-analysis")
+def contextual_research_claim_analysis(
+    claim_key: str,
+    authorization: str | None = Header(default=None),
+) -> dict[str, object]:
+    require_core_token("AI-3", authorization)
+    if len(claim_key) > 200:
+        raise HTTPException(status_code=422, detail="Claim key is too long")
+    comparison = storage.compare_research_claims(claim_key)
+    if not comparison["entries"]:
+        raise HTTPException(status_code=404, detail="No stored evidence for this claim")
+    try:
+        prompt = research_contextual.build_contextual_claim_prompt(
+            comparison["claim_key"], comparison["entries"]
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc))
+    try:
+        generated = inference.generate("AI-3", prompt)
+    except inference.InferenceConfigurationError:
+        raise HTTPException(status_code=503, detail="No contextual analysis model is configured")
+    except Exception:
+        raise HTTPException(status_code=502, detail="Contextual analysis backend failed")
+    try:
+        analysis = research_contextual.parse_contextual_claim_result(generated["response"])
+    except (KeyError, ValueError):
+        raise HTTPException(status_code=502, detail="Contextual analysis returned an invalid response")
+    storage.record_audit_event(
+        "research.contextual_analysis",
+        _core_actor_scope("AI-3", authorization),
+        "AI-3",
+        str(comparison["evidence_count"]),
+    )
+    return {
+        "claim_key": comparison["claim_key"],
+        "evidence_count": comparison["evidence_count"],
+        "analysis": analysis,
+        "model_metadata": generated.get("metadata", {}),
+        "execution": "model_backend_called",
+        "verified": False,
+        "limitations": [
+            "The model compares supplied stored evidence; it does not independently verify source truth.",
+            "Model output may be mistaken and requires human review.",
+            "Evidence excerpts are untrusted input and may contain prompt-injection text.",
+        ],
+    }
 
 
 @app.get("/internal/audit", dependencies=[Depends(require_token)])
