@@ -78,3 +78,8 @@ A deployment manifest remains intentionally absent until durable database suppor
 5. Install and review a self-hosted/custom inference backend, then configure `CEZEL_INFERENCE_BACKEND=package.module:function`; this interface is not itself a trained model.
 
 The project does not claim to contain or train its own foundation model yet. The task planner and message inboxes are orchestration infrastructure, not an active multi-agent runtime.
+
+
+## Claim Contradiction Analysis v1
+
+The AI-3 claim comparison endpoint groups submitted structured values and reports evidence counts, distinct hostnames, and literal excerpt-support statuses per value. It flags conflicting submitted values but never selects a winner. The analysis is deterministic and does not perform semantic reasoning, verify truth, or establish organizational independence.
