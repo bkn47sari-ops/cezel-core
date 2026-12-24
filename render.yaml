@@ -1,0 +1,15 @@
+services:
+  - type: web
+    name: cezel-native-api
+    runtime: python
+    plan: free
+    buildCommand: pip install -r requirements.txt
+    startCommand: uvicorn app.main:app --host 0.0.0.0 --port $PORT
+    healthCheckPath: /health
+    envVars:
+      - key: CEZEL_API_TOKEN
+        generateValue: true
+      - key: CEZEL_MODEL_PROVIDER
+        value: none
+      - key: CEZEL_DB_PATH
+        value: /tmp/cezel.db
