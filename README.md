@@ -4,7 +4,7 @@ CEZEL AI Evolution: the private-first API foundation for the CEZEL AI ecosystem.
 
 ## Current capabilities
 
-- FastAPI service with a public `/health` endpoint.
+- FastAPI service with public `/health` liveness and `/ready` database-readiness endpoints.
 - Browser-based administration dashboard at `/admin`; the page shell is public, but all data requests require the administrator bearer token.
 - Bearer-token protected internal endpoints.
 - Separate AI-1, AI-2, and AI-3 memory credentials, with administrator override.
