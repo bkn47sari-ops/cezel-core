@@ -253,3 +253,22 @@ value is correct. Every endpoint requires AI-3 authentication.
 For privacy, stored canonical references omit URL query parameters and
 fragments. Raw HTML is not stored. Extracted text and submitted claims are
 research material and must still be treated as untrusted input.
+
+
+## Evidence Verification v1
+
+Migration 11 adds an optional matched excerpt and a support status to each
+stored claim. AI-3 calls
+`POST /internal/research/evidence/{evidence_id}/assess-claim` with the claim
+key and a proposed excerpt. The system checks whether the normalized excerpt
+occurs in the stored extracted text and whether the stored claim value appears
+literally inside that excerpt.
+
+Possible statuses are `textual_value_match`, `excerpt_found_value_not_found`,
+and `excerpt_not_found`. Matching excerpts are stored for traceability and
+are returned by evidence detail and claim comparison endpoints.
+
+This is not fact verification. It does not understand negation, units, context,
+tables, paraphrases, source reliability, or whether the source itself is
+truthful. A literal match is only a traceable textual support signal and never
+sets `verified=true`.
