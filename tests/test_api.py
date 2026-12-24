@@ -1,0 +1,140 @@
+import pytest
+from fastapi.testclient import TestClient
+
+from app import storage
+from app.main import app
+
+
+@pytest.fixture
+def client(tmp_path, monkeypatch):
+    monkeypatch.setattr(storage, "DB_PATH", str(tmp_path / "test.db"))
+    monkeypatch.setenv("CEZEL_API_TOKEN", "test-secret-token")
+    with TestClient(app) as test_client:
+        yield test_client
+
+
+def auth():
+    return {"Authorization": "Bearer test-secret-token"}
+
+
+def test_health_is_public(client):
+    response = client.get("/health")
+    assert response.status_code == 200
+    assert response.json()["status"] == "ok"
+
+
+def test_internal_endpoint_rejects_missing_token(client):
+    response = client.get("/internal/models")
+    assert response.status_code == 401
+
+
+def test_internal_endpoint_rejects_wrong_token(client):
+    response = client.get(
+        "/internal/models",
+        headers={"Authorization": "Bearer wrong-token"},
+    )
+    assert response.status_code == 401
+
+
+def test_memory_is_scoped_to_selected_core(client):
+    first = client.put(
+        "/internal/memory",
+        headers=auth(),
+        json={"core": "AI-1", "key": "plan", "content": "analysis memory"},
+    )
+    second = client.put(
+        "/internal/memory",
+        headers=auth(),
+        json={"core": "AI-2", "key": "plan", "content": "engineering memory"},
+    )
+    assert first.status_code == 200
+    assert second.status_code == 200
+
+    ai1 = client.get("/internal/memory/AI-1", headers=auth()).json()["memories"]
+    ai2 = client.get("/internal/memory/AI-2", headers=auth()).json()["memories"]
+    assert len(ai1) == 1 and ai1[0]["content"] == "analysis memory"
+    assert len(ai2) == 1 and ai2[0]["content"] == "engineering memory"
+
+
+def test_memory_delete_only_affects_matching_core(client):
+    client.put(
+        "/internal/memory",
+        headers=auth(),
+        json={"core": "AI-1", "key": "shared", "content": "one"},
+    )
+    client.put(
+        "/internal/memory",
+        headers=auth(),
+        json={"core": "AI-2", "key": "shared", "content": "two"},
+    )
+
+    response = client.delete("/internal/memory/AI-1/shared", headers=auth())
+    assert response.status_code == 200
+    remaining = client.get("/internal/memory/AI-2", headers=auth()).json()["memories"]
+    assert len(remaining) == 1
+    assert remaining[0]["content"] == "two"
+
+
+def test_evolution_proposal_requires_review_and_does_not_execute(client):
+    created = client.post(
+        "/internal/evolution/proposals",
+        headers=auth(),
+        json={
+            "core": "AI-2",
+            "title": "Add unit tests",
+            "description": "Propose a test suite.",
+        },
+    )
+    assert created.status_code == 200
+    proposal_id = created.json()["proposal"]["id"]
+    assert created.json()["proposal"]["status"] == "pending"
+
+    reviewed = client.post(
+        f"/internal/evolution/proposals/{proposal_id}/review",
+        headers=auth(),
+        json={"decision": "approved"},
+    )
+    assert reviewed.status_code == 200
+    assert reviewed.json()["proposal"]["status"] == "approved"
+    assert "does not execute" in reviewed.json()["message"]
+
+
+def test_already_reviewed_proposal_cannot_be_reviewed_again(client):
+    created = client.post(
+        "/internal/evolution/proposals",
+        headers=auth(),
+        json={
+            "core": "AI-1",
+            "title": "Improve reasoning",
+            "description": "A proposal.",
+        },
+    )
+    proposal_id = created.json()["proposal"]["id"]
+    first = client.post(
+        f"/internal/evolution/proposals/{proposal_id}/review",
+        headers=auth(),
+        json={"decision": "rejected"},
+    )
+    second = client.post(
+        f"/internal/evolution/proposals/{proposal_id}/review",
+        headers=auth(),
+        json={"decision": "approved"},
+    )
+    assert first.status_code == 200
+    assert second.status_code == 404
+
+
+def test_chat_fails_closed_without_inference_backend(client):
+    response = client.post(
+        "/internal/chat",
+        headers=auth(),
+        json={"core": "AI-1", "message": "Hello"},
+    )
+    assert response.status_code == 503
+    assert "No inference model is configured" in response.json()["detail"]
+
+
+def test_authentication_fails_closed_when_token_is_not_configured(client, monkeypatch):
+    monkeypatch.setenv("CEZEL_API_TOKEN", "")
+    response = client.get("/internal/models", headers=auth())
+    assert response.status_code == 503
