@@ -40,10 +40,10 @@ A deployment manifest remains intentionally absent until durable database suppor
 
 ## Planned production work
 
-1. Expand schema migrations into an ordered migration runner and add migration tests.
-2. Add write controls and audit history to the administration panel after security review.
+1. Add migration locking or a single-runner deployment guard before multi-instance production deployment.
+2. Add audit logging for administrative and memory-changing operations without recording secret values or unnecessary user content.
 3. Complete CI verification for the latest commit and a live PostgreSQL deployment test.
-4. Add audit logging, token rotation guidance, and production security review.
+4. Add write controls to the administration panel only after security review.
 5. Connect an approved inference backend only after security and privacy review.
 
 The project does not claim to contain or train its own foundation model yet.
