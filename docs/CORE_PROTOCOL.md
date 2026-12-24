@@ -156,3 +156,18 @@ This is not autonomous learning. Counts are observations of endpoint
 submissions, not independently verified failures. The engine does not modify
 prompts, code, configuration, memory, or results. Any proposed change must
 enter the existing human-reviewed evolution process and be tested separately.
+
+
+## Research Evidence Map v1
+
+AI-3 can submit a bounded source list to `POST /internal/research/analyze`.
+The endpoint checks reference URL shape and metadata completeness, groups
+matching structured claim keys, flags differing submitted values, and counts
+distinct publisher labels. It stores no source excerpts or claim contents in
+the audit event.
+
+The endpoint does not fetch URLs, crawl the web, authenticate publishers,
+verify publication dates, or establish that claims are true. Metadata scores
+measure completeness only. Different publisher labels are not proof of
+independence. The output is an evidence map for later human review, not a
+research conclusion.
