@@ -1297,10 +1297,11 @@ def submit_consensus_ballot(
     request: ConsensusBallotRequest,
     authorization: str | None = Header(default=None),
 ) -> dict[str, object]:
-    core = next((item for item in ("AI-1", "AI-2", "AI-3") if _core_token_matches(item, authorization)), None)
+    core = next((item for item in ("AI-1", "AI-2", "AI-3") if _matches_token(
+        authorization, os.getenv(f"CEZEL_{item.replace(chr(45), chr(95))}_TOKEN", "")
+    )), None)
     if core is None:
-        require_core_token("AI-1", authorization)
-        raise HTTPException(status_code=401, detail="A valid core credential is required")
+        raise HTTPException(status_code=401, detail="A valid per-core credential is required")
     if not decision_id or len(decision_id) > 120:
         raise HTTPException(status_code=422, detail="Decision ID must be 1–120 characters")
     payload = {
