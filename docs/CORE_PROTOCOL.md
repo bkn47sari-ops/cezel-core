@@ -75,7 +75,10 @@ This contract remains the target result schema. The current task registry stores
 `analysis_then_engineering`. It creates persisted task records for the
 selected cores, assigns a plan identifier, and records predecessor task IDs
 for sequential stages. Every task remains `planned_not_dispatched` until manually queued.
-The endpoint does not queue tasks, and the worker does not yet enforce
-dependency metadata. This prevents a sequential workflow from accidentally
-running out of order. Dependency-aware dispatch and result aggregation remain
-future work.
+The endpoint does not queue tasks. Dependencies are stored in a normalized
+relation table. Queue requests are rejected until every predecessor is
+completed, and worker claims independently filter out tasks whose predecessors
+are incomplete. The authenticated result endpoint combines completed outputs
+and detects disagreements only when cores provide different values for the
+same key in a structured `claims` object. It does not infer semantic
+disagreement from free text or call a model.
