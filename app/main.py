@@ -100,6 +100,10 @@ class ResearchIndependentReview(BaseModel):
     verified: Literal[False] = False
 
 
+class ResearchReportSynthesisRequest(BaseModel):
+    review_message_ids: list[str] = Field(min_length=1, max_length=8)
+
+
 class ResearchClaimEvidenceRequest(BaseModel):
     claim_key: str = Field(min_length=1, max_length=200)
     excerpt: str = Field(min_length=1, max_length=1000)
@@ -1120,6 +1124,80 @@ def get_ai1_research_review(
     if saved is None:
         raise HTTPException(status_code=404, detail="Research review not found")
     return {"review": saved, "verified": False}
+
+
+@app.post("/internal/research/claims/{claim_key}/synthesize-reviewed-report")
+def synthesize_reviewed_research_report(
+    claim_key: str,
+    request: ResearchReportSynthesisRequest,
+    authorization: str | None = Header(default=None),
+) -> dict[str, object]:
+    require_core_token("AI-3", authorization)
+    if len(claim_key) > 200:
+        raise HTTPException(status_code=422, detail="Claim key is too long")
+    if len(set(request.review_message_ids)) != len(request.review_message_ids):
+        raise HTTPException(status_code=422, detail="Duplicate review message IDs are not allowed")
+    comparison = storage.compare_research_claims(claim_key)
+    if not comparison["entries"]:
+        raise HTTPException(status_code=404, detail="No stored evidence for this claim")
+
+    reviews = []
+    for returned_id in request.review_message_ids:
+        returned = storage.get_core_message(returned_id)
+        if (
+            returned is None
+            or returned["sender_core"] != "AI-1"
+            or returned["recipient_core"] != "AI-3"
+            or returned["payload"].get("message_type") != "research_independent_review_result"
+            or returned["status"] != "acknowledged"
+            or returned["payload"].get("claim_key") != comparison["claim_key"]
+        ):
+            raise HTTPException(status_code=409, detail="Every review must be an acknowledged AI-1 reply for this claim")
+        original_id = returned["payload"].get("original_message_id")
+        original = storage.get_core_message(str(original_id)) if original_id else None
+        if (
+            original is None
+            or original["sender_core"] != "AI-3"
+            or original["recipient_core"] != "AI-1"
+            or original["payload"].get("message_type") != "research_independent_review_request"
+        ):
+            raise HTTPException(status_code=409, detail="Review does not reference a valid AI-3 research handoff")
+        reviews.append({
+            "message_id": returned_id,
+            "original_handoff_id": original_id,
+            "review": returned["payload"].get("review", {}),
+        })
+
+    report = {
+        "claim_key": comparison["claim_key"],
+        "evidence_count": comparison["evidence_count"],
+        "source_independence": research_intelligence.analyze_source_independence(comparison["entries"]),
+        "evidence_quality": research_intelligence.assess_claim_evidence_quality(comparison["entries"]),
+        "contradiction_analysis": research_intelligence.analyze_claim_contradictions(comparison["entries"]),
+        "independent_reviews": reviews,
+        "review_count": len(reviews),
+        "synthesis": {
+            "agreements": [item for entry in reviews for item in entry["review"].get("agreements", [])],
+            "disagreements": [item for entry in reviews for item in entry["review"].get("disagreements", [])],
+            "unsupported_conclusions": [item for entry in reviews for item in entry["review"].get("unsupported_conclusions", [])],
+            "missing_context": [item for entry in reviews for item in entry["review"].get("missing_context", [])],
+            "caveats": [item for entry in reviews for item in entry["review"].get("caveats", [])],
+        },
+        "execution": "deterministic_synthesis",
+        "verified": False,
+        "limitations": [
+            "This endpoint combines stored evidence metadata and AI-1-submitted review fields; it does not run a model.",
+            "Review statements are not independently proven and may be incorrect.",
+            "No factual winner is selected and no truth verification is performed.",
+        ],
+    }
+    storage.record_audit_event(
+        "research.reviewed_report_synthesized",
+        _core_actor_scope("AI-3", authorization),
+        "AI-3",
+        str(len(reviews)),
+    )
+    return {"report": report}
 
 
 @app.post("/internal/research/claims/{claim_key}/contextual-analysis")
