@@ -100,3 +100,17 @@ separately from core memories; this does not grant direct access to another
 core's private memory. Message send and acknowledgement metadata are audited.
 The administrator token can perform administrative access, but core credentials
 cannot impersonate another core.
+
+
+## Intelligence blueprint v1
+
+The authenticated endpoint `POST /internal/intelligence/blueprint` creates a
+deterministic task blueprint for the supported workflows. Each stage receives
+a bounded input contract, a role-specific output contract, validation checks,
+and a narrow handoff policy. The blueprint explicitly forbids assuming access
+to another core's private memory and requires uncertainty to be reported.
+
+This is a task-structuring and validation scaffold, not model reasoning.
+It does not dispatch tasks, execute code, prove claims, or guarantee results.
+Actual model inference remains unavailable until an explicit backend is
+configured and tested.
