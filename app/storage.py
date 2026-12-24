@@ -180,7 +180,8 @@ def _migration_plan() -> dict[int, tuple[str, ...]]:
             "CREATE INDEX IF NOT EXISTS idx_research_reviews_claim ON research_reviews(claim_key, created_at)",
         ),
         13: (
-            "ALTER TABLE research_reviews ADD COLUMN returned_message_id TEXT UNIQUE REFERENCES core_messages(message_id)",
+            "ALTER TABLE research_reviews ADD COLUMN returned_message_id TEXT REFERENCES core_messages(message_id)",
+            "CREATE UNIQUE INDEX IF NOT EXISTS idx_research_reviews_returned_message ON research_reviews(returned_message_id) WHERE returned_message_id IS NOT NULL",
         ),
     }
 
