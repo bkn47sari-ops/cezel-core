@@ -2568,6 +2568,12 @@ def test_knowledge_review_synthesis_snapshots_are_immutable_and_idempotent(clien
     client.post("/internal/knowledge/edges", headers=auth(), json={
         "source_node_id": source, "target_node_id": claim, "relation_type": "supports"
     })
+    contradicting_source = client.post("/internal/knowledge/nodes", headers=auth(), json={
+        "node_type": "evidence", "label": "Contradicting evidence", "external_ref": "snapshot-contradicting-evidence"
+    }).json()["node"]["node_id"]
+    client.post("/internal/knowledge/edges", headers=auth(), json={
+        "source_node_id": contradicting_source, "target_node_id": claim, "relation_type": "contradicts"
+    })
     dispatch = client.post(f"/internal/knowledge/nodes/{claim}/review-requests", headers=auth())
     request_id = next(x["request_id"] for x in dispatch.json()["requests"] if x["assigned_core"] == "AI-1")
     headers = {"Authorization": "Bearer snap-ai1"}
