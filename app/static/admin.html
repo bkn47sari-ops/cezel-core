@@ -1,0 +1,140 @@
+<!doctype html>
+<html lang="tr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="dark">
+  <title>CEZEL Core | Yönetim</title>
+  <style>
+    :root{font-family:Inter,system-ui,-apple-system,sans-serif;color:#e8e9ed;background:#111214}
+    *{box-sizing:border-box}
+    body{margin:0;min-height:100vh;background:radial-gradient(ellipse at top,#29251b 0,#111214 48%);padding:24px}
+    main{max-width:1100px;margin:0 auto}
+    header{display:flex;align-items:center;justify-content:space-between;gap:16px;margin-bottom:28px}
+    .brand{font-size:22px;font-weight:800;letter-spacing:.16em;color:#e1bd63}
+    .muted{color:#9b9da5;font-size:13px}
+    .panel{background:#1b1d21;border:1px solid #34363b;border-radius:14px;padding:20px;margin-bottom:16px}
+    h1{font-size:25px;margin:0 0 6px}h2{font-size:16px;margin:0 0 14px;color:#e1bd63}
+    input,button{font:inherit;border-radius:9px;padding:12px;border:1px solid #45474e}
+    input{background:#111316;color:#fff;width:min(100%,430px)}
+    button{background:#d5b45c;color:#171717;font-weight:700;border:0;cursor:pointer}
+    button.secondary{background:#303238;color:#eee;border:1px solid #4b4e55}
+    .row{display:flex;gap:10px;flex-wrap:wrap;align-items:center}
+    .grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:12px}
+    .core{background:#141619;border:1px solid #363940;border-radius:11px;padding:15px}
+    .core strong{display:block;font-size:18px;margin-bottom:6px}
+    .status{display:inline-block;border-radius:20px;padding:4px 9px;background:#3c3320;color:#e8c96d;font-size:12px}
+    .list{display:grid;gap:9px}
+    .item{padding:12px;border-radius:9px;background:#141619;border:1px solid #303239;overflow-wrap:anywhere}
+    .item b{display:block;margin-bottom:4px}
+    .hidden{display:none!important}
+    #message{min-height:18px;color:#e8c96d;font-size:13px}
+    @media(max-width:560px){body{padding:14px}.panel{padding:15px}header{align-items:flex-start}}
+  </style>
+</head>
+<body>
+<main>
+  <header><div><div class="brand">CEZEL</div><div class="muted">AI EVOLUTION · CORE CONTROL</div></div><span class="status">PRIVATE CONSOLE</span></header>
+  <section class="panel" id="login">
+    <h1>Yönetici erişimi</h1>
+    <p class="muted">CEZEL yönetici API anahtarını gir. Anahtar yalnızca bu tarayıcı oturumu boyunca saklanır.</p>
+    <div class="row"><input id="token" type="password" autocomplete="current-password" placeholder="Yönetici API anahtarı"><button id="connect">Bağlan</button></div>
+    <p id="message"></p>
+  </section>
+  <section id="dashboard" class="hidden">
+    <div class="row" style="justify-content:space-between;margin-bottom:14px">
+      <div><h1>Kontrol merkezi</h1><div class="muted" id="updated">Henüz güncellenmedi</div></div>
+      <div class="row"><button class="secondary" id="refresh">Yenile</button><button class="secondary" id="logout">Çıkış</button></div>
+    </div>
+    <section class="panel"><h2>Çekirdek durumları</h2><div class="grid" id="cores"></div></section>
+    <section class="panel"><h2>Gelişim önerileri</h2><div class="list" id="proposals"></div></section>
+    <section class="panel"><h2>Çekirdek hafızaları</h2><div class="grid" id="memories"></div></section>
+  </section>
+</main>
+<script>
+(() => {
+  const $ = id => document.getElementById(id);
+  const tokenKey = "cezel_admin_session";
+  let token = "";
+  const setMessage = message => { $("message").textContent = message; };
+  const addText = (parent, tag, value) => {
+    const node = document.createElement(tag);
+    node.textContent = value == null ? "" : String(value);
+    parent.appendChild(node);
+    return node;
+  };
+  async function api(path) {
+    const response = await fetch(path, {headers:{Authorization:"Bearer " + token}});
+    if (!response.ok) {
+      if (response.status === 401) throw new Error("Anahtar geçersiz veya yetkisiz.");
+      throw new Error("API hatası: " + response.status);
+    }
+    return response.json();
+  }
+  function showDashboard(visible) {
+    $("login").classList.toggle("hidden", visible);
+    $("dashboard").classList.toggle("hidden", !visible);
+  }
+  async function refresh() {
+    setMessage("");
+    const [models, proposals, ...memoryResults] = await Promise.all([
+      api("/internal/models"),
+      api("/internal/evolution/proposals"),
+      api("/internal/memory/AI-1"),
+      api("/internal/memory/AI-2"),
+      api("/internal/memory/AI-3")
+    ]);
+    $("cores").replaceChildren();
+    models.cores.forEach(core => {
+      const card = document.createElement("div");
+      card.className = "core";
+      addText(card,"strong",core.id);
+      addText(card,"div",core.role);
+      const state = addText(card,"p",models.inference_ready ? "Inference hazır" : "Model bağlantısı bekleniyor");
+      state.className = "status";
+      $("cores").appendChild(card);
+    });
+    $("proposals").replaceChildren();
+    if (!proposals.proposals.length) addText($("proposals"),"div","Henüz öneri yok.");
+    proposals.proposals.forEach(proposal => {
+      const item = document.createElement("div"); item.className="item";
+      addText(item,"b",proposal.title + " · " + proposal.core);
+      addText(item,"div",proposal.description);
+      addText(item,"small","Durum: " + proposal.status);
+      $("proposals").appendChild(item);
+    });
+    $("memories").replaceChildren();
+    memoryResults.forEach((result,index) => {
+      const card=document.createElement("div"); card.className="core";
+      addText(card,"strong",result.core + " · " + result.memories.length + " kayıt");
+      if (!result.memories.length) addText(card,"div","Hafıza boş.");
+      result.memories.forEach(memory => {
+        const item=document.createElement("div"); item.className="item";
+        addText(item,"b",memory.memory_key);
+        addText(item,"div",memory.content);
+        card.appendChild(item);
+      });
+      $("memories").appendChild(card);
+    });
+    $("updated").textContent = "Son güncelleme: " + new Date().toLocaleString("tr-TR");
+  }
+  async function connect() {
+    token = $("token").value.trim();
+    if (!token) { setMessage("Yönetici anahtarı gerekli."); return; }
+    try {
+      await api("/internal/models");
+      sessionStorage.setItem(tokenKey,token);
+      showDashboard(true);
+      await refresh();
+    } catch (error) { token=""; setMessage(error.message); }
+  }
+  $("connect").addEventListener("click",connect);
+  $("token").addEventListener("keydown",event=>{if(event.key==="Enter")connect();});
+  $("refresh").addEventListener("click",async()=>{try{await refresh();}catch(error){setMessage(error.message);}});
+  $("logout").addEventListener("click",()=>{sessionStorage.removeItem(tokenKey);token="";$("token").value="";showDashboard(false);});
+  token=sessionStorage.getItem(tokenKey)||"";
+  if(token){showDashboard(true);refresh().catch(error=>{sessionStorage.removeItem(tokenKey);token="";showDashboard(false);setMessage(error.message);});}
+})();
+</script>
+</body>
+</html>
