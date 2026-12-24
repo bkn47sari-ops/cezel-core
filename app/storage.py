@@ -800,6 +800,7 @@ def compare_research_claims(claim_key: str) -> dict[str, Any]:
         rows = _execute(
             db,
             """SELECT e.evidence_id, e.canonical_url, e.title, e.publisher,
+                      e.published_at, e.content_sha256,
                       c.value_json, c.evidence_excerpt, c.support_status
                FROM research_claims c
                JOIN research_evidence e ON e.evidence_id = c.evidence_id
@@ -812,6 +813,8 @@ def compare_research_claims(claim_key: str) -> dict[str, Any]:
             "url": row["canonical_url"],
             "title": row["title"],
             "publisher": row["publisher"],
+            "published_at": row["published_at"],
+            "content_sha256": row["content_sha256"],
             "value": json.loads(row["value_json"]),
             "support_status": row["support_status"],
             "evidence_excerpt": row["evidence_excerpt"],
