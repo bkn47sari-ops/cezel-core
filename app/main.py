@@ -1,9 +1,11 @@
 import os
 import secrets
 from contextlib import asynccontextmanager
+from pathlib import Path
 from typing import Literal
 
 from fastapi import Depends, FastAPI, Header, HTTPException
+from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field
 
 from app import storage
@@ -72,6 +74,12 @@ def require_core_token(core: Core, authorization: str | None) -> None:
     if _matches_token(authorization, core_token) or _matches_token(authorization, admin_token):
         return
     raise HTTPException(status_code=401, detail="Invalid token for requested AI core")
+
+
+@app.get("/admin", include_in_schema=False)
+def admin_panel() -> FileResponse:
+    panel_path = Path(__file__).parent / "static" / "admin.html"
+    return FileResponse(panel_path, media_type="text/html")
 
 
 @app.get("/health")
