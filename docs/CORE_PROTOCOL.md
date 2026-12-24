@@ -41,6 +41,7 @@ This contract remains the target result schema. The current task registry stores
 3. Cross-core delegation must pass through a future authenticated orchestrator. Direct core-to-core credentials or unrestricted database access are prohibited.
 4. Delegation must specify the minimum necessary context. Private memory is not automatically copied to another core.
 5. The receiving core returns a result to the orchestrator; the orchestrator decides whether to share it with the requester.
+6. Inter-core messages use the authenticated message inbox. The sender's core token is required, the recipient's core token is required to read or acknowledge, and message payloads are limited to 16 KiB.
 6. Admin credentials remain administrative and must never be embedded in a core runtime.
 
 ## Authority and safety boundaries
@@ -82,3 +83,20 @@ are incomplete. The authenticated result endpoint combines completed outputs
 and detects disagreements only when cores provide different values for the
 same key in a structured `claims` object. It does not infer semantic
 disagreement from free text or call a model.
+
+
+## Inter-core message inbox v1
+
+Cores can send JSON messages using `POST /internal/cores/{recipient_core}/messages`.
+The request must identify the sender core, and authentication is checked against
+that sender's configured token. The sender and recipient must differ. Payloads
+are limited to 16 KiB.
+
+The recipient reads pending messages through
+`GET /internal/cores/{core}/messages` and acknowledges a message through
+`POST /internal/cores/{core}/messages/{message_id}/ack`. Only the recipient's
+core credential can read or acknowledge that inbox. Messages are stored
+separately from core memories; this does not grant direct access to another
+core's private memory. Message send and acknowledgement metadata are audited.
+The administrator token can perform administrative access, but core credentials
+cannot impersonate another core.
