@@ -1,4 +1,5 @@
 import hashlib
+import json
 import os
 import secrets
 import uuid
@@ -544,7 +545,6 @@ def send_core_message(
     if request.sender_core == recipient_core:
         raise HTTPException(status_code=422, detail="Sender and recipient must be different cores")
     require_core_token(request.sender_core, authorization)
-    import json
     try:
         payload_size = len(json.dumps(request.payload, ensure_ascii=False).encode("utf-8"))
     except (TypeError, ValueError):
