@@ -45,4 +45,4 @@ jobs:
           pip install -r requirements.txt
       - name: Run API tests
         working-directory: source
-        run: pytest -q
+        run: PYTHONPATH="$PWD" python -m pytest -q
