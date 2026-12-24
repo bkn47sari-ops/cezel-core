@@ -1327,3 +1327,41 @@ def test_research_dns_preflight_endpoint_is_ai3_authenticated(client, monkeypatc
     )
     assert accepted.status_code == 200
     assert accepted.json()["dns_check"]["allowed_by_policy"] is True
+
+
+def test_research_html_extraction_is_ai3_authenticated_and_does_not_fetch(client, monkeypatch):
+    monkeypatch.setenv("CEZEL_AI_3_TOKEN", "ai-three-secret")
+    monkeypatch.setenv("CEZEL_RESEARCH_ALLOWED_HOSTS", "research.example.org")
+    payload = {
+        "url": "https://research.example.org/report",
+        "html_content": "<title>Report</title><h1>Results</h1><script>bad()</script><p>Visible text</p>",
+    }
+    denied = client.post("/internal/research/extract-html", json=payload)
+    assert denied.status_code == 401
+    response = client.post(
+        "/internal/research/extract-html",
+        headers={"Authorization": "Bearer ai-three-secret"},
+        json=payload,
+    )
+    assert response.status_code == 200
+    body = response.json()
+    assert body["execution"] == "local_extraction_only"
+    assert body["content_origin"] == "caller_supplied_html_not_fetched"
+    assert body["extraction"]["title"] == "Report"
+    assert "Visible text" in body["extraction"]["text"]
+    assert "bad()" not in body["extraction"]["text"]
+    assert body["extraction"]["network_request_made"] is False
+
+
+def test_research_html_extraction_rejects_unapproved_url(client, monkeypatch):
+    monkeypatch.setenv("CEZEL_AI_3_TOKEN", "ai-three-secret")
+    monkeypatch.setenv("CEZEL_RESEARCH_ALLOWED_HOSTS", "research.example.org")
+    response = client.post(
+        "/internal/research/extract-html",
+        headers={"Authorization": "Bearer ai-three-secret"},
+        json={
+            "url": "https://unlisted.example.org/report",
+            "html_content": "<p>Not allowed</p>",
+        },
+    )
+    assert response.status_code == 403
