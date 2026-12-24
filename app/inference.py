@@ -7,6 +7,7 @@ No provider or model is bundled here.
 from __future__ import annotations
 
 import importlib
+import json
 import os
 from typing import Any, Callable
 
@@ -54,7 +55,15 @@ def generate(core: str, message: str) -> dict[str, Any]:
     response = result.get("response")
     if not isinstance(response, str) or not response.strip():
         raise ValueError("Inference backend response must be a non-empty string")
+    if len(response) > 100_000:
+        raise ValueError("Inference backend response exceeds the size limit")
     metadata = result.get("metadata", {})
     if not isinstance(metadata, dict):
         raise ValueError("Inference backend metadata must be an object")
+    try:
+        encoded_metadata = json.dumps(metadata, ensure_ascii=False, allow_nan=False)
+    except (TypeError, ValueError) as exc:
+        raise ValueError("Inference backend metadata must be JSON serializable") from exc
+    if len(encoded_metadata.encode("utf-8")) > 32_000:
+        raise ValueError("Inference backend metadata exceeds the size limit")
     return {"core": core, "response": response, "metadata": metadata}
