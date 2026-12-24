@@ -133,3 +133,17 @@ The review is stored separately from the original evidence and can be retrieved 
 `GET /internal/research/reviews/{message_id}`. Audit records contain only event metadata.
 The schema permanently requires `verified: false`: a review is an assessment, not factual
 verification. This endpoint records a submitted review; it does not itself invoke an AI model.
+
+
+## AI-1 to AI-3 Research Review Return v1
+
+After storing an independent review, AI-1 can return it to AI-3 through
+`POST /internal/research/reviews/{message_id}/return-to-ai3`. The API checks
+the original acknowledged AI-3 handoff and packages the stored review into
+AI-3's authenticated inbox. A database-backed one-time return marker prevents
+duplicate replies, and the outbound message is created atomically with that
+marker. AI-3 must read the reply with its own credential.
+
+The returned assessment always remains `verified: false`. This is message
+routing and persistence only: it does not run either core's model or establish
+that the review is correct.
