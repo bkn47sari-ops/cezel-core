@@ -108,6 +108,11 @@ class ResearchTechnicalReviewRequest(BaseModel):
     report: dict[str, object]
 
 
+class ResearchFinalizationRequest(BaseModel):
+    report: dict[str, object]
+    technical_review_message_ids: list[str] = Field(min_length=1, max_length=8)
+
+
 class ResearchTechnicalReviewReturnRequest(BaseModel):
     report: dict[str, object]
 
@@ -1206,6 +1211,75 @@ def synthesize_reviewed_research_report(
         str(len(reviews)),
     )
     return {"report": report}
+
+
+@app.post("/internal/research/claims/{claim_key}/finalize-reviewed-report")
+def finalize_reviewed_research_report(
+    claim_key: str,
+    request: ResearchFinalizationRequest,
+    authorization: str | None = Header(default=None),
+) -> dict[str, object]:
+    require_core_token("AI-3", authorization)
+    if len(claim_key) > 200:
+        raise HTTPException(status_code=422, detail="Claim key is too long")
+    if len(set(request.technical_review_message_ids)) != len(request.technical_review_message_ids):
+        raise HTTPException(status_code=422, detail="Duplicate technical review message IDs are not allowed")
+    serialized = json.dumps(request.report, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
+    if len(serialized.encode("utf-8")) > 65536:
+        raise HTTPException(status_code=413, detail="Research report exceeds 64 KiB")
+    report_hash = hashlib.sha256(serialized.encode("utf-8")).hexdigest()
+    structural = research_technical_review.review_report(request.report, claim_key)
+    if structural["status"] != "passed":
+        raise HTTPException(status_code=422, detail={"report_structure": structural})
+
+    technical_reviews = []
+    for message_id in request.technical_review_message_ids:
+        message = storage.get_core_message(message_id)
+        if (
+            message is None
+            or message["sender_core"] != "AI-2"
+            or message["recipient_core"] != "AI-3"
+            or message["status"] != "acknowledged"
+            or message["payload"].get("message_type") != "research_ai2_technical_review_result"
+            or message["payload"].get("claim_key") != claim_key
+            or message["payload"].get("report_sha256") != report_hash
+            or message["payload"].get("verified") is not False
+        ):
+            raise HTTPException(status_code=409, detail="Every technical review must be an acknowledged AI-2 result for this exact report")
+        review = message["payload"].get("technical_review")
+        if not isinstance(review, dict) or review.get("status") not in ("passed", "rejected") or review.get("verified") is not False:
+            raise HTTPException(status_code=409, detail="AI-2 technical review payload is malformed")
+        technical_reviews.append({
+            "message_id": message_id,
+            "status": review["status"],
+            "errors": review.get("errors", []),
+            "factual_accuracy_assessed": False,
+        })
+
+    all_passed = all(item["status"] == "passed" for item in technical_reviews)
+    final_report = {
+        "claim_key": claim_key,
+        "report_sha256": report_hash,
+        "research_report": request.report,
+        "ai2_technical_reviews": technical_reviews,
+        "technical_review_status": "passed" if all_passed else "revision_required",
+        "overall_status": "ready_for_human_review" if all_passed else "requires_revision",
+        "verified": False,
+        "factual_accuracy_verified": False,
+        "execution": "deterministic_finalization",
+        "limitations": [
+            "AI-3 combines the submitted research report with acknowledged AI-2 structural review messages.",
+            "A passed technical review confirms protocol structure only, not engineering correctness or factual truth.",
+            "This endpoint does not call a model, change source evidence, or replace human review.",
+        ],
+    }
+    storage.record_audit_event(
+        "research.final_report_finalized",
+        _core_actor_scope("AI-3", authorization),
+        "AI-3",
+        final_report["overall_status"],
+    )
+    return {"final_report": final_report}
 
 
 @app.post("/internal/research/claims/{claim_key}/technical-review")
