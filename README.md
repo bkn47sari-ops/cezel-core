@@ -104,3 +104,18 @@ This is contextual model-assisted comparison, not independent fact-checking.
 Model output can be wrong, confidence is self-reported, and human review is
 required. The existing deterministic evidence, source-host, and metadata
 reports remain separate signals.
+
+
+## AI-3 to AI-1 Research Handoff v1
+
+AI-3 can submit a stored claim for independent review through
+`POST /internal/research/claims/{claim_key}/handoff-to-ai1`. The endpoint
+packages up to eight bounded evidence records, deterministic source and
+contradiction signals, and an explicit review contract, then places the
+message in AI-1's authenticated inbox. The handoff is limited to 16 KiB.
+AI-1 must read it with its own core credential and must not assume AI-3 is
+correct. Excerpts are untrusted data.
+
+The endpoint does not invoke AI-1, run a model, or mark the claim verified.
+Delivery remains pending until AI-1 acknowledges the inbox message. The
+existing core-message authorization boundary remains in force.
