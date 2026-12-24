@@ -28,7 +28,7 @@ Stop application writes first, then copy the database file and keep the copy out
 
 ## Schema version
 
-The application records the initial schema marker in `schema_migrations` (version 1). Future structural changes must be added as ordered, reviewed migrations. Do not edit an already-applied migration; add a new version instead.
+The application uses an ordered migration plan and records applied versions in `schema_migrations`. Migration 1 creates the memories and evolution proposal tables. Initialization skips versions already recorded. Future structural changes must be added under a new, increasing version. Never edit a migration that may already have been applied; add a new version instead. The runner is intentionally small and does not yet provide distributed migration locking, so run schema upgrades as a single deployment step before scaling application instances.
 
 ## Recovery checklist
 
