@@ -98,6 +98,11 @@ def _migration_plan() -> dict[int, tuple[str, ...]]:
             "ALTER TABLE tasks ADD COLUMN attempt_count INTEGER NOT NULL DEFAULT 0",
             "CREATE INDEX IF NOT EXISTS idx_tasks_lease ON tasks(status, lease_expires_at)",
         ),
+        5: (
+            "ALTER TABLE tasks ADD COLUMN result_json TEXT",
+            "ALTER TABLE tasks ADD COLUMN error_message TEXT",
+            "ALTER TABLE tasks ADD COLUMN finished_at TEXT",
+        ),
     }
 
 
@@ -291,6 +296,8 @@ def _task_dict(row: Any) -> dict[str, Any] | None:
     if result is None:
         return None
     result["constraints"] = json.loads(result.pop("constraints_json"))
+    result["result"] = json.loads(result.pop("result_json")) if result.get("result_json") else None
+    result.pop("result_json", None)
     return result
 
 
@@ -300,7 +307,7 @@ def get_task(task_id: str) -> dict[str, Any] | None:
             db,
             """SELECT task_id, task_type, assigned_core, objective,
                       constraints_json, status, created_at, worker_id,
-                      lease_expires_at, attempt_count
+                      lease_expires_at, attempt_count, result_json, error_message, finished_at
                FROM tasks WHERE task_id = ?""",
             (task_id,),
         ).fetchone()
@@ -315,7 +322,7 @@ def list_tasks(status: str | None = None, limit: int = 100) -> list[dict[str, An
                 db,
                 """SELECT task_id, task_type, assigned_core, objective,
                           constraints_json, status, created_at, worker_id,
-                          lease_expires_at, attempt_count
+                          lease_expires_at, attempt_count, result_json, error_message, finished_at
                    FROM tasks WHERE status = ? ORDER BY created_at DESC LIMIT ?""",
                 (status, bounded_limit),
             ).fetchall()
@@ -376,6 +383,33 @@ def renew_task_lease(
     return get_task(task_id)
 
 
+def finish_task(
+    task_id: str,
+    worker_id: str,
+    final_status: str,
+    result: dict[str, Any] | None = None,
+    error_message: str | None = None,
+) -> dict[str, Any] | None:
+    """Finish a task only while the caller owns its unexpired worker lease."""
+    if final_status not in ("completed", "failed"):
+        raise ValueError("final_status must be completed or failed")
+    now_text = datetime.now(timezone.utc).isoformat()
+    result_json = json.dumps(result) if result is not None else None
+    with connect() as db:
+        cursor = _execute(
+            db,
+            """UPDATE tasks
+               SET status = ?, result_json = ?, error_message = ?,
+                   finished_at = ?, lease_expires_at = NULL
+               WHERE task_id = ? AND status = 'worker_claimed'
+                 AND worker_id = ? AND lease_expires_at > ?""",
+            (final_status, result_json, error_message, now_text, task_id, worker_id, now_text),
+        )
+        if cursor.rowcount == 0:
+            return None
+    return get_task(task_id)
+
+
 def claim_next_task(worker_id: str, lease_seconds: int = 120) -> dict[str, Any] | None:
     """Atomically lease the oldest queued task, or reclaim an expired lease."""
     now = datetime.now(timezone.utc)
@@ -409,7 +443,7 @@ def claim_next_task(worker_id: str, lease_seconds: int = 120) -> dict[str, Any] 
             db,
             """SELECT task_id, task_type, assigned_core, objective,
                       constraints_json, status, created_at, worker_id,
-                      lease_expires_at, attempt_count
+                      lease_expires_at, attempt_count, result_json, error_message, finished_at
                FROM tasks WHERE task_id = ?""",
             (candidate["task_id"],),
         ).fetchone()
