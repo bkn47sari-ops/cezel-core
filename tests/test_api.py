@@ -2460,7 +2460,9 @@ def test_knowledge_graph_path_unreachable_and_validation(client):
 
 
 
-def test_knowledge_review_results_require_ack_and_are_core_scoped(client):
+def test_knowledge_review_results_require_ack_and_are_core_scoped(client, monkeypatch):
+    monkeypatch.setenv("CEZEL_AI_1_TOKEN", "ai-one-review")
+    monkeypatch.setenv("CEZEL_AI_2_TOKEN", "ai-two-review")
     claim = client.post("/internal/knowledge/nodes", headers=auth(), json={
         "node_type": "research_claim", "label": "Review result claim", "external_ref": "review-result-claim"
     }).json()["node"]["node_id"]
