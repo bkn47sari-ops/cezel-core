@@ -147,3 +147,15 @@ marker. AI-3 must read the reply with its own credential.
 The returned assessment always remains `verified: false`. This is message
 routing and persistence only: it does not run either core's model or establish
 that the review is correct.
+
+
+## Reviewed Research Report Synthesis v1
+
+AI-3 can call `POST /internal/research/claims/{claim_key}/synthesize-reviewed-report`
+with 1–8 AI-1 reply message IDs. Every reply must be addressed to AI-3, acknowledged
+by AI-3, and linked to an acknowledged research handoff for the same claim.
+The endpoint combines the stored evidence assessments with AI-1's agreements,
+disagreements, unsupported conclusions, missing context, and caveats.
+
+Synthesis is deterministic aggregation, not model reasoning. It does not select
+a factual winner, verify claims, or treat AI-1's assessment as proven.
