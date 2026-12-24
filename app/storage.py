@@ -115,17 +115,6 @@ def _migration_plan() -> dict[int, tuple[str, ...]]:
             )""",
             "CREATE INDEX IF NOT EXISTS idx_task_dependencies_parent ON task_dependencies(depends_on_task_id)",
         ),
-        9: (
-            """CREATE TABLE IF NOT EXISTS improvement_observations (
-                core TEXT NOT NULL,
-                pattern_key TEXT NOT NULL,
-                occurrence_count INTEGER NOT NULL DEFAULT 0,
-                first_seen TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
-                last_seen TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
-                PRIMARY KEY (core, pattern_key)
-            )""",
-            "CREATE INDEX IF NOT EXISTS idx_improvement_observations_core ON improvement_observations(core, occurrence_count)",
-        ),
         8: (
             """CREATE TABLE IF NOT EXISTS core_messages (
                 message_id TEXT PRIMARY KEY,
@@ -140,6 +129,17 @@ def _migration_plan() -> dict[int, tuple[str, ...]]:
                 CHECK (status IN ('pending', 'acknowledged'))
             )""",
             "CREATE INDEX IF NOT EXISTS idx_core_messages_inbox ON core_messages(recipient_core, status, created_at)",
+        ),
+        9: (
+            """CREATE TABLE IF NOT EXISTS improvement_observations (
+                core TEXT NOT NULL,
+                pattern_key TEXT NOT NULL,
+                occurrence_count INTEGER NOT NULL DEFAULT 0,
+                first_seen TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                last_seen TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                PRIMARY KEY (core, pattern_key)
+            )""",
+            "CREATE INDEX IF NOT EXISTS idx_improvement_observations_core ON improvement_observations(core, occurrence_count)",
         ),
     }
 
