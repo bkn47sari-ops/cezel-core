@@ -164,16 +164,18 @@ def orchestrator_plan(request: OrchestratorPlanRequest) -> dict[str, object]:
     for blueprint in blueprints:
         task_id = str(uuid.uuid4())
         dependencies = blueprint["depends_on_stages"]
+        dependency_ids = [task_ids[index] for index in dependencies]
         task_constraints = list(request.constraints)
         task_constraints.append(f"orchestrator_plan_id={plan_id}")
-        if dependencies:
-            task_constraints.append(f"depends_on_task_id={task_ids[dependencies[0]]}")
+        if dependency_ids:
+            task_constraints.append(f"depends_on_task_id={dependency_ids[0]}")
         task = storage.create_task(
             task_id=task_id,
             task_type=blueprint["task_type"],
             assigned_core=blueprint["core"],
             objective=blueprint["objective"],
             constraints=task_constraints,
+            dependencies=dependency_ids,
         )
         task_ids.append(task_id)
         created.append({
@@ -237,6 +239,17 @@ def get_task(task_id: str) -> dict[str, object]:
 
 @app.post("/internal/tasks/{task_id}/queue", dependencies=[Depends(require_token)])
 def queue_task(task_id: str) -> dict[str, object]:
+    existing = storage.get_task(task_id)
+    if existing is None:
+        raise HTTPException(status_code=404, detail="Task not found")
+    dependencies = storage.get_task_dependencies(task_id)
+    blocked = [item for item in dependencies if item["status"] != "completed"]
+    if blocked:
+        blocked_ids = ", ".join(item["task_id"] for item in blocked)
+        raise HTTPException(
+            status_code=409,
+            detail=f"Task dependencies are not completed: {blocked_ids}",
+        )
     task = storage.transition_task(
         task_id,
         ["planned_not_dispatched"],
