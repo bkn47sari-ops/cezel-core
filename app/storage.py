@@ -66,6 +66,17 @@ def _migration_plan() -> dict[int, tuple[str, ...]]:
                 reviewed_at TEXT
             )""",
         ),
+        2: (
+            f"""CREATE TABLE IF NOT EXISTS audit_events (
+                id {id_type},
+                event_type TEXT NOT NULL,
+                actor_scope TEXT NOT NULL,
+                core TEXT,
+                resource_key TEXT,
+                created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+            )""",
+            "CREATE INDEX IF NOT EXISTS idx_audit_events_created_at ON audit_events(created_at)",
+        ),
     }
 
 
@@ -196,3 +207,30 @@ def review_proposal(proposal_id: int, decision: str) -> dict[str, Any] | None:
             (proposal_id,),
         ).fetchone()
     return _row_dict(row)
+
+
+
+def record_audit_event(
+    event_type: str,
+    actor_scope: str,
+    core: str | None = None,
+    resource_key: str | None = None,
+) -> None:
+    """Record metadata only; never store credentials or submitted content."""
+    with connect() as db:
+        _execute(
+            db,
+            "INSERT INTO audit_events (event_type, actor_scope, core, resource_key) VALUES (?, ?, ?, ?)",
+            (event_type, actor_scope, core, resource_key),
+        )
+
+
+def list_audit_events(limit: int = 100) -> list[dict[str, Any]]:
+    bounded_limit = max(1, min(limit, 500))
+    with connect() as db:
+        rows = _execute(
+            db,
+            "SELECT id, event_type, actor_scope, core, resource_key, created_at FROM audit_events ORDER BY id DESC LIMIT ?",
+            (bounded_limit,),
+        ).fetchall()
+    return [dict(row) for row in rows]
