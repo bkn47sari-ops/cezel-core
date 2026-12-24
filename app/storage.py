@@ -106,6 +106,15 @@ def _migration_plan() -> dict[int, tuple[str, ...]]:
         6: (
             "ALTER TABLE tasks ADD COLUMN cancel_requested BOOLEAN NOT NULL DEFAULT FALSE",
         ),
+        7: (
+            """CREATE TABLE IF NOT EXISTS task_dependencies (
+                task_id TEXT NOT NULL REFERENCES tasks(task_id) ON DELETE CASCADE,
+                depends_on_task_id TEXT NOT NULL REFERENCES tasks(task_id),
+                PRIMARY KEY (task_id, depends_on_task_id),
+                CHECK (task_id != depends_on_task_id)
+            )""",
+            "CREATE INDEX IF NOT EXISTS idx_task_dependencies_parent ON task_dependencies(depends_on_task_id)",
+        ),
     }
 
 
@@ -279,7 +288,11 @@ def create_task(
     objective: str,
     constraints: list[str],
     status: str = "planned_not_dispatched",
+    dependencies: list[str] | None = None,
 ) -> dict[str, Any]:
+    dependency_ids = list(dict.fromkeys(dependencies or []))
+    if task_id in dependency_ids:
+        raise ValueError("A task cannot depend on itself")
     with connect() as db:
         _execute(
             db,
@@ -288,6 +301,12 @@ def create_task(
                VALUES (?, ?, ?, ?, ?, ?)""",
             (task_id, task_type, assigned_core, objective, json.dumps(constraints), status),
         )
+        for dependency_id in dependency_ids:
+            _execute(
+                db,
+                "INSERT INTO task_dependencies (task_id, depends_on_task_id) VALUES (?, ?)",
+                (task_id, dependency_id),
+            )
     result = get_task(task_id)
     if result is None:
         raise RuntimeError("Task write did not persist")
@@ -304,6 +323,23 @@ def _task_dict(row: Any) -> dict[str, Any] | None:
     # SQLite returns 0/1 while PostgreSQL returns bool.
     result["cancel_requested"] = bool(result.get("cancel_requested", False))
     return result
+
+
+def get_task_dependencies(task_id: str) -> list[dict[str, str]]:
+    with connect() as db:
+        rows = _execute(
+            db,
+            """SELECT d.depends_on_task_id, t.status
+               FROM task_dependencies d
+               LEFT JOIN tasks t ON t.task_id = d.depends_on_task_id
+               WHERE d.task_id = ?
+               ORDER BY d.depends_on_task_id""",
+            (task_id,),
+        ).fetchall()
+    return [
+        {"task_id": row["depends_on_task_id"], "status": row["status"] or "missing"}
+        for row in rows
+    ]
 
 
 def get_task(task_id: str) -> dict[str, Any] | None:
@@ -455,10 +491,19 @@ def claim_next_task(worker_id: str, lease_seconds: int = 120) -> dict[str, Any] 
     with connect() as db:
         candidate = _execute(
             db,
-            """SELECT task_id FROM tasks
-               WHERE status = 'queued_waiting_for_worker'
-                  OR (status = 'worker_claimed' AND lease_expires_at <= ?)
-               ORDER BY created_at ASC LIMIT 1""",
+            """SELECT t.task_id FROM tasks t
+               WHERE (
+                   t.status = 'queued_waiting_for_worker'
+                   OR (t.status = 'worker_claimed' AND t.lease_expires_at <= ?)
+               )
+               AND NOT EXISTS (
+                   SELECT 1
+                   FROM task_dependencies d
+                   LEFT JOIN tasks parent ON parent.task_id = d.depends_on_task_id
+                   WHERE d.task_id = t.task_id
+                     AND (parent.task_id IS NULL OR parent.status != 'completed')
+               )
+               ORDER BY t.created_at ASC LIMIT 1""",
             (now_text,),
         ).fetchone()
         if candidate is None:
