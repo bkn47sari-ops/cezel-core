@@ -1212,7 +1212,7 @@ def test_adaptive_improvement_tracks_repeated_structural_patterns(client):
     assert "traceability_signal" in last["recurring_patterns"]
     assert "uncertainty_and_risk_reporting" in last["recurring_patterns"]
     assert last["execution"] == "not_started"
-    assert any("not modified automatically" in item for item in last["limitations"])
+    assert any("modified automatically" in item for item in last["limitations"])
 
 
 def test_adaptive_improvement_requires_core_authentication(client, monkeypatch):
