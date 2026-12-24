@@ -12,7 +12,7 @@ from fastapi import Depends, FastAPI, Header, HTTPException
 from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field
 
-from app import adaptive_improvement, aggregation, inference, intelligence, orchestrator, research, research_access, research_contextual, research_dns, research_fetch, research_reader, research_intelligence, self_evaluation, storage, validation
+from app import adaptive_improvement, aggregation, inference, intelligence, orchestrator, research, research_access, research_contextual, research_dns, research_fetch, research_reader, research_intelligence, research_technical_review, self_evaluation, storage, validation
 
 Core = Literal["AI-1", "AI-2", "AI-3"]
 
@@ -102,6 +102,10 @@ class ResearchIndependentReview(BaseModel):
 
 class ResearchReportSynthesisRequest(BaseModel):
     review_message_ids: list[str] = Field(min_length=1, max_length=8)
+
+
+class ResearchTechnicalReviewRequest(BaseModel):
+    report: dict[str, object]
 
 
 class ResearchClaimEvidenceRequest(BaseModel):
@@ -1198,6 +1202,27 @@ def synthesize_reviewed_research_report(
         str(len(reviews)),
     )
     return {"report": report}
+
+
+@app.post("/internal/research/claims/{claim_key}/technical-review")
+def technical_review_research_report(
+    claim_key: str,
+    request: ResearchTechnicalReviewRequest,
+    authorization: str | None = Header(default=None),
+) -> dict[str, object]:
+    require_core_token("AI-2", authorization)
+    if len(claim_key) > 200:
+        raise HTTPException(status_code=422, detail="Claim key is too long")
+    if len(json.dumps(request.report, ensure_ascii=False).encode("utf-8")) > 65536:
+        raise HTTPException(status_code=413, detail="Research report exceeds 64 KiB")
+    result = research_technical_review.review_report(request.report, claim_key)
+    storage.record_audit_event(
+        "research.ai2_technical_review",
+        _core_actor_scope("AI-2", authorization),
+        "AI-2",
+        result["status"],
+    )
+    return {"technical_review": result}
 
 
 @app.post("/internal/research/claims/{claim_key}/contextual-analysis")
