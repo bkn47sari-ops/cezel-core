@@ -1,6 +1,7 @@
 import json
 import os
 import sqlite3
+from datetime import datetime, timedelta, timezone
 from contextlib import contextmanager
 from pathlib import Path
 from typing import Any, Iterator
@@ -90,6 +91,12 @@ def _migration_plan() -> dict[int, tuple[str, ...]]:
             )""",
             "CREATE INDEX IF NOT EXISTS idx_tasks_created_at ON tasks(created_at)",
             "CREATE INDEX IF NOT EXISTS idx_tasks_status ON tasks(status)",
+        ),
+        4: (
+            "ALTER TABLE tasks ADD COLUMN worker_id TEXT",
+            "ALTER TABLE tasks ADD COLUMN lease_expires_at TEXT",
+            "ALTER TABLE tasks ADD COLUMN attempt_count INTEGER NOT NULL DEFAULT 0",
+            "CREATE INDEX IF NOT EXISTS idx_tasks_lease ON tasks(status, lease_expires_at)",
         ),
     }
 
@@ -292,7 +299,8 @@ def get_task(task_id: str) -> dict[str, Any] | None:
         row = _execute(
             db,
             """SELECT task_id, task_type, assigned_core, objective,
-                      constraints_json, status, created_at
+                      constraints_json, status, created_at, worker_id,
+                      lease_expires_at, attempt_count
                FROM tasks WHERE task_id = ?""",
             (task_id,),
         ).fetchone()
@@ -306,7 +314,8 @@ def list_tasks(status: str | None = None, limit: int = 100) -> list[dict[str, An
             rows = _execute(
                 db,
                 """SELECT task_id, task_type, assigned_core, objective,
-                          constraints_json, status, created_at
+                          constraints_json, status, created_at, worker_id,
+                          lease_expires_at, attempt_count
                    FROM tasks WHERE status = ? ORDER BY created_at DESC LIMIT ?""",
                 (status, bounded_limit),
             ).fetchall()
@@ -314,7 +323,8 @@ def list_tasks(status: str | None = None, limit: int = 100) -> list[dict[str, An
             rows = _execute(
                 db,
                 """SELECT task_id, task_type, assigned_core, objective,
-                          constraints_json, status, created_at
+                          constraints_json, status, created_at, worker_id,
+                          lease_expires_at, attempt_count
                    FROM tasks ORDER BY created_at DESC LIMIT ?""",
                 (bounded_limit,),
             ).fetchall()
@@ -340,3 +350,44 @@ def transition_task(
         if cursor.rowcount == 0:
             return None
     return get_task(task_id)
+
+
+
+def claim_next_task(worker_id: str, lease_seconds: int = 120) -> dict[str, Any] | None:
+    """Atomically lease the oldest queued task, or reclaim an expired lease."""
+    now = datetime.now(timezone.utc)
+    now_text = now.isoformat()
+    expires_text = (now + timedelta(seconds=lease_seconds)).isoformat()
+    with connect() as db:
+        candidate = _execute(
+            db,
+            """SELECT task_id FROM tasks
+               WHERE status = 'queued_waiting_for_worker'
+                  OR (status = 'worker_claimed' AND lease_expires_at <= ?)
+               ORDER BY created_at ASC LIMIT 1""",
+            (now_text,),
+        ).fetchone()
+        if candidate is None:
+            return None
+        cursor = _execute(
+            db,
+            """UPDATE tasks
+               SET status = 'worker_claimed', worker_id = ?,
+                   lease_expires_at = ?, attempt_count = attempt_count + 1
+               WHERE task_id = ? AND (
+                   status = 'queued_waiting_for_worker'
+                   OR (status = 'worker_claimed' AND lease_expires_at <= ?)
+               )""",
+            (worker_id, expires_text, candidate["task_id"], now_text),
+        )
+        if cursor.rowcount == 0:
+            return None
+        row = _execute(
+            db,
+            """SELECT task_id, task_type, assigned_core, objective,
+                      constraints_json, status, created_at, worker_id,
+                      lease_expires_at, attempt_count
+               FROM tasks WHERE task_id = ?""",
+            (candidate["task_id"],),
+        ).fetchone()
+    return _task_dict(row)
