@@ -1,6 +1,7 @@
 import os
 import secrets
 import uuid
+from urllib.parse import urlsplit
 from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Literal
@@ -71,6 +72,15 @@ class ResearchSourcePolicyRequest(BaseModel):
 
 
 
+
+
+
+
+class ResearchFetchStoreRequest(BaseModel):
+    url: str = Field(min_length=1, max_length=2048)
+    publisher: str | None = Field(default=None, max_length=200)
+    published_at: str | None = Field(default=None, max_length=80)
+    claims: dict[str, object] = Field(default_factory=dict)
 
 
 class ResearchFetchRequest(BaseModel):
@@ -534,6 +544,7 @@ def send_core_message(
         raise HTTPException(status_code=422, detail="Sender and recipient must be different cores")
     require_core_token(request.sender_core, authorization)
     import json
+import hashlib
     try:
         payload_size = len(json.dumps(request.payload, ensure_ascii=False).encode("utf-8"))
     except (TypeError, ValueError):
@@ -750,6 +761,119 @@ def research_fetch_source(
             "Extracted source text is not independently verified for truth or credibility.",
         ],
     }
+
+
+@app.post("/internal/research/fetch-and-store")
+def research_fetch_and_store(
+    request: ResearchFetchStoreRequest,
+    authorization: str | None = Header(default=None),
+) -> dict[str, object]:
+    require_core_token("AI-3", authorization)
+    if len(request.claims) > 50:
+        raise HTTPException(status_code=422, detail="At most 50 claims are accepted")
+    try:
+        claims_size = len(json.dumps(request.claims, ensure_ascii=False).encode("utf-8"))
+    except (TypeError, ValueError):
+        raise HTTPException(status_code=422, detail="Claims must be JSON serializable")
+    if claims_size > 16384:
+        raise HTTPException(status_code=413, detail="Claims payload exceeds 16 KiB")
+
+    allowed_hosts = {
+        host.strip().casefold()
+        for host in os.getenv("CEZEL_RESEARCH_ALLOWED_HOSTS", "").split(",")
+        if host.strip()
+    }
+    try:
+        fetched = research_fetch.fetch_html(request.url, allowed_hosts)
+        html_content = fetched.pop("html_content")
+        extracted = research_reader.extract_html_text(html_content)
+    except research_fetch.ResearchFetchError as exc:
+        reason = str(exc)
+        status_code = 403 if reason in {
+            "https_required", "host_not_allowlisted", "ip_literal_blocked",
+            "local_hostname_blocked", "invalid_host_or_userinfo",
+            "nonstandard_port_blocked",
+        } else 502
+        if reason == "response_too_large":
+            status_code = 413
+        raise HTTPException(status_code=status_code, detail=reason)
+    except ValueError as exc:
+        raise HTTPException(status_code=502, detail="Source processing failed") from exc
+
+    parsed = urlsplit(request.url)
+    canonical_url = f"https://{(parsed.hostname or '').casefold()}{parsed.path or '/'}"
+    content_hash = hashlib.sha256(extracted["text"].encode("utf-8")).hexdigest()
+    title = extracted["title"] or None
+    evidence, created = storage.save_research_evidence(
+        evidence_id=str(uuid.uuid4()),
+        canonical_url=canonical_url,
+        title=title,
+        publisher=request.publisher,
+        published_at=request.published_at,
+        content_sha256=content_hash,
+        extracted_text=str(extracted["text"]),
+        claims=request.claims,
+    )
+    storage.record_audit_event(
+        "research.evidence_stored" if created else "research.evidence_duplicate",
+        _core_actor_scope("AI-3", authorization),
+        "AI-3",
+        evidence["evidence_id"],
+    )
+    return {
+        "evidence": {
+            "evidence_id": evidence["evidence_id"],
+            "url": evidence["canonical_url"],
+            "title": evidence["title"],
+            "publisher": evidence["publisher"],
+            "published_at": evidence["published_at"],
+            "content_sha256": evidence["content_sha256"],
+            "claims": evidence["claims"],
+            "duplicate": not created,
+        },
+        "extraction": {
+            "character_count": extracted["character_count"],
+            "truncated": extracted["truncated"],
+        },
+        "execution": "fetched_extracted_and_persisted",
+        "limitations": [
+            "The stored text and claims are source material, not verified facts.",
+            "Claims are supplied by the caller; the system does not infer them from the article.",
+            "URL query parameters and fragments are omitted from the stored canonical reference.",
+        ],
+    }
+
+
+@app.get("/internal/research/evidence")
+def list_research_evidence(
+    limit: int = 50,
+    authorization: str | None = Header(default=None),
+) -> dict[str, object]:
+    require_core_token("AI-3", authorization)
+    return {"evidence": storage.list_research_evidence(limit)}
+
+
+@app.get("/internal/research/evidence/{evidence_id}")
+def get_research_evidence(
+    evidence_id: str,
+    authorization: str | None = Header(default=None),
+) -> dict[str, object]:
+    require_core_token("AI-3", authorization)
+    evidence = storage.get_research_evidence(evidence_id)
+    if evidence is None:
+        raise HTTPException(status_code=404, detail="Evidence not found")
+    return {"evidence": evidence}
+
+
+@app.get("/internal/research/claims/{claim_key}")
+def compare_research_claims(
+    claim_key: str,
+    authorization: str | None = Header(default=None),
+) -> dict[str, object]:
+    require_core_token("AI-3", authorization)
+    if len(claim_key) > 200:
+        raise HTTPException(status_code=422, detail="Claim key is too long")
+    return {"comparison": storage.compare_research_claims(claim_key)}
 
 
 @app.get("/internal/audit", dependencies=[Depends(require_token)])
