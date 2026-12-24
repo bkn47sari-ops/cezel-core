@@ -10,6 +10,7 @@ CEZEL AI Evolution: the private-first API foundation for the CEZEL AI ecosystem.
 - Separate AI-1, AI-2, and AI-3 memory credentials, with administrator override.
 - Separate memory namespaces for AI-1, AI-2, and AI-3.
 - Human-reviewed evolution proposals. Approval records a decision; it does not execute or deploy code.
+- Administrator-only audit endpoint with metadata-only records for memory and proposal changes.
 - Chat endpoint fails closed with HTTP 503 until an inference backend is explicitly configured.
 
 ## Local development
