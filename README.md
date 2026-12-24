@@ -32,9 +32,9 @@ GitHub Actions runs the test suite on pushes and pull requests targeting `main`.
 
 ## Deployment status
 
-**Not production-ready and not currently deployed.** The current storage adapter uses SQLite. A free web-service filesystem may be ephemeral, so deploying this version without a persistent volume or a PostgreSQL storage adapter risks losing memories and evolution records.
+**Not production-ready and not currently deployed.** The storage adapter now supports SQLite for local development and PostgreSQL through `CEZEL_DATABASE_URL`. Set the full PostgreSQL connection URL as a hosting-provider secret. SQLite remains the fallback when that variable is empty. PostgreSQL support has been added to the code but still requires a successful CI run and a live database integration test before production use.
 
-A deployment manifest was intentionally removed until durable database support is implemented and verified. Do not add real API tokens, passwords, database URLs, or other secrets to this public repository. Configure them as encrypted environment variables at the hosting provider.
+A deployment manifest remains intentionally absent until durable database support is verified. Do not add real API tokens, passwords, database URLs, or other secrets to this public repository. Configure them as encrypted environment variables at the hosting provider.
 
 ## Planned production work
 
