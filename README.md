@@ -17,7 +17,7 @@ CEZEL AI Evolution: the private-first API foundation for the CEZEL AI ecosystem.
 
 ## Core operating protocol
 
-The intended responsibilities, task/result contract, delegation boundaries, and human-approval rules are documented in [CEZEL Core Protocol v1](docs/CORE_PROTOCOL.md). The orchestrator creates auditable plans and enforces predecessor completion both when queueing and when workers claim tasks. It still does not run multiple model agents. Result aggregation is deterministic and does not infer semantic conflicts from free text.
+The intended responsibilities, task/result contract, delegation boundaries, and human-approval rules are documented in [CEZEL Core Protocol v2](docs/CORE_PROTOCOL.md). The orchestrator creates auditable plans and enforces predecessor completion both when queueing and when workers claim tasks. It still does not run multiple model agents. Result aggregation is deterministic and does not infer semantic conflicts from free text.
 
 ## Local development
 
