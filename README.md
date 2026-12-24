@@ -11,6 +11,7 @@ CEZEL AI Evolution: the private-first API foundation for the CEZEL AI ecosystem.
 - Separate memory namespaces for AI-1, AI-2, and AI-3.
 - Human-reviewed evolution proposals. Approval records a decision; it does not execute or deploy code.
 - Administrator-only audit endpoint with metadata-only records for memory and proposal changes.
+- Task planner (`POST /internal/tasks/plan`) maps analysis/software/research tasks to AI-1/AI-2/AI-3. It creates a plan only; it does not dispatch or execute work.
 - Chat endpoint fails closed with HTTP 503 until an inference backend is explicitly configured.
 
 ## Core operating protocol
@@ -51,4 +52,4 @@ A deployment manifest remains intentionally absent until durable database suppor
 4. Add write controls to the administration panel only after security review.
 5. Connect an approved inference backend only after security and privacy review.
 
-The project does not claim to contain or train its own foundation model yet.
+The project does not claim to contain or train its own foundation model yet. The task planner is a routing scaffold, not an active multi-agent runtime.
