@@ -500,3 +500,49 @@ def test_worker_claim_action_is_audited_without_credentials(client):
     assert events[0]["event_type"] == "task.claim"
     assert events[0]["actor_scope"] == "worker-audit"
     assert "test-worker-secret" not in str(events)
+
+
+
+def test_worker_can_renew_its_active_lease(client):
+    task_id = _create_analysis_task(client)
+    assert client.post(f"/internal/tasks/{task_id}/queue", headers=auth()).status_code == 200
+    claimed = client.post(
+        "/internal/worker/claim",
+        headers=worker_auth(),
+        json={"worker_id": "worker-heartbeat"},
+    )
+    original_expiry = claimed.json()["task"]["lease_expires_at"]
+
+    renewed = client.post(
+        f"/internal/worker/{task_id}/heartbeat",
+        headers=worker_auth(),
+        json={"worker_id": "worker-heartbeat"},
+    )
+    assert renewed.status_code == 200
+    assert renewed.json()["task"]["lease_expires_at"] >= original_expiry
+    assert renewed.json()["execution"] == "not_started"
+
+
+def test_worker_cannot_renew_another_workers_lease(client):
+    task_id = _create_analysis_task(client)
+    assert client.post(f"/internal/tasks/{task_id}/queue", headers=auth()).status_code == 200
+    assert client.post(
+        "/internal/worker/claim",
+        headers=worker_auth(),
+        json={"worker_id": "worker-owner"},
+    ).status_code == 200
+
+    response = client.post(
+        f"/internal/worker/{task_id}/heartbeat",
+        headers=worker_auth(),
+        json={"worker_id": "worker-imposter"},
+    )
+    assert response.status_code == 409
+
+
+def test_worker_heartbeat_requires_worker_authentication(client):
+    response = client.post(
+        "/internal/worker/unknown/heartbeat",
+        json={"worker_id": "worker-test"},
+    )
+    assert response.status_code == 401
