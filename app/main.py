@@ -12,7 +12,7 @@ from fastapi import Depends, FastAPI, Header, HTTPException
 from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field
 
-from app import adaptive_improvement, aggregation, inference, intelligence, orchestrator, research, research_access, research_contextual, research_dns, research_fetch, research_reader, research_intelligence, research_technical_review, self_evaluation, storage, validation
+from app import consensus, adaptive_improvement, aggregation, inference, intelligence, orchestrator, research, research_access, research_contextual, research_dns, research_fetch, research_reader, research_intelligence, research_technical_review, self_evaluation, storage, validation
 
 Core = Literal["AI-1", "AI-2", "AI-3"]
 
@@ -102,6 +102,15 @@ class ResearchIndependentReview(BaseModel):
 
 class ResearchReportSynthesisRequest(BaseModel):
     review_message_ids: list[str] = Field(min_length=1, max_length=8)
+
+
+class ConsensusBallotRequest(BaseModel):
+    decision: str = Field(min_length=1, max_length=500)
+    rationale: str = Field(default="", max_length=2000)
+
+
+class ConsensusEvaluationRequest(BaseModel):
+    ballot_message_ids: list[str] = Field(min_length=2, max_length=3)
 
 
 class ResearchTechnicalReviewRequest(BaseModel):
@@ -1280,6 +1289,72 @@ def finalize_reviewed_research_report(
         final_report["overall_status"],
     )
     return {"final_report": final_report}
+
+
+@app.post("/internal/consensus/{decision_id}/ballots")
+def submit_consensus_ballot(
+    decision_id: str,
+    request: ConsensusBallotRequest,
+    authorization: str | None = Header(default=None),
+) -> dict[str, object]:
+    core = next((item for item in ("AI-1", "AI-2", "AI-3") if _core_token_matches(item, authorization)), None)
+    if core is None:
+        require_core_token("AI-1", authorization)
+        raise HTTPException(status_code=401, detail="A valid core credential is required")
+    if not decision_id or len(decision_id) > 120:
+        raise HTTPException(status_code=422, detail="Decision ID must be 1–120 characters")
+    payload = {
+        "message_type": "consensus_ballot", "protocol_version": 1,
+        "decision_id": decision_id, "decision": request.decision.strip(),
+        "rationale": request.rationale, "verified": False,
+    }
+    if not payload["decision"]:
+        raise HTTPException(status_code=422, detail="Decision cannot be blank")
+    fingerprint = hashlib.sha256(json.dumps(payload, ensure_ascii=False, sort_keys=True).encode("utf-8")).hexdigest()
+    message_id = str(uuid.uuid5(uuid.NAMESPACE_URL, f"cezel-consensus:{decision_id}:{core}:{fingerprint}"))
+    existing = storage.get_core_message(message_id)
+    if existing is not None:
+        message = existing
+        idempotent = True
+    else:
+        message = storage.create_core_message(
+            message_id=message_id, sender_core=core, recipient_core="AI-1", payload=payload,
+        )
+        idempotent = False
+    if not idempotent:
+        storage.record_audit_event("consensus.ballot_submitted", core, "AI-1", decision_id)
+    return {"message": message, "idempotent": idempotent, "verified": False,
+            "note": "AI-1 must acknowledge the ballot before it can be counted."}
+
+
+@app.post("/internal/consensus/{decision_id}/evaluate")
+def evaluate_core_consensus(
+    decision_id: str,
+    request: ConsensusEvaluationRequest,
+    authorization: str | None = Header(default=None),
+) -> dict[str, object]:
+    require_core_token("AI-1", authorization)
+    if not decision_id or len(decision_id) > 120:
+        raise HTTPException(status_code=422, detail="Decision ID must be 1–120 characters")
+    if len(set(request.ballot_message_ids)) != len(request.ballot_message_ids):
+        raise HTTPException(status_code=422, detail="Duplicate ballot message IDs are not allowed")
+    ballots = []
+    for message_id in request.ballot_message_ids:
+        message = storage.get_core_message(message_id)
+        if (message is None or message["recipient_core"] != "AI-1"
+                or message["sender_core"] not in ("AI-1", "AI-2", "AI-3")
+                or message["status"] != "acknowledged"
+                or message["payload"].get("message_type") != "consensus_ballot"
+                or message["payload"].get("decision_id") != decision_id
+                or message["payload"].get("verified") is not False):
+            raise HTTPException(status_code=409, detail="Every ballot must be an acknowledged core ballot for this decision")
+        ballots.append({"core": message["sender_core"], "decision": message["payload"].get("decision", "")})
+    try:
+        result = consensus.evaluate_ballots(ballots)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc))
+    storage.record_audit_event("consensus.evaluated", _core_actor_scope("AI-1", authorization), "AI-1", result["status"])
+    return {"decision_id": decision_id, "consensus": result}
 
 
 @app.post("/internal/research/claims/{claim_key}/technical-review")
