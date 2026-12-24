@@ -128,3 +128,17 @@ warnings. Validation metadata is audited.
 An accepted result means only that the checked structure passed these rules.
 It does not establish factual accuracy, source authenticity, mathematical
 correctness, or sound reasoning. Consequential outputs still require review.
+
+
+
+## Self-Evaluation Engine v1
+
+The authenticated endpoint `POST /internal/self-evaluation/{core}/result`
+applies a deterministic 100-point rubric to a core's structured output:
+completeness (40), schema structure (30), traceability signals (20), and
+risk/uncertainty reporting (10). The report includes dimension-level outcomes
+and concrete structural improvement suggestions.
+
+The score is not a measure of intelligence, truth, source quality, or reasoning
+quality. A perfect score does not approve deployment or consequential use.
+The endpoint does not call a model, alter the submitted result, or dispatch work.
