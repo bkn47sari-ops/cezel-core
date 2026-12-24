@@ -12,7 +12,7 @@ from fastapi import Depends, FastAPI, Header, HTTPException
 from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field
 
-from app import consensus, adaptive_improvement, aggregation, inference, intelligence, orchestrator, research, research_access, research_contextual, research_dns, research_fetch, research_reader, research_intelligence, research_technical_review, self_evaluation, storage, validation
+from app import consensus, adaptive_improvement, aggregation, inference, intelligence, knowledge_integrity_chain, orchestrator, research, research_access, research_contextual, research_dns, research_fetch, research_reader, research_intelligence, research_technical_review, self_evaluation, storage, validation
 
 Core = Literal["AI-1", "AI-2", "AI-3"]
 KnowledgeNodeType = Literal["core", "decision", "research_claim", "evidence", "task", "consensus_evaluation"]
@@ -1951,6 +1951,31 @@ def verify_knowledge_review_snapshot_integrity(node_id: str, snapshot_id: str) -
         "factual_accuracy_verified": False,
         "execution": "deterministic_sha256_integrity_check",
     }
+
+
+@app.get("/internal/knowledge/nodes/{node_id}/review-synthesis/integrity-chain", dependencies=[Depends(require_token)])
+def get_knowledge_review_integrity_chain(
+    node_id: str,
+    limit: int = 100,
+    expected_root: str | None = None,
+) -> dict[str, object]:
+    summary = storage.summarize_knowledge_conflicts(node_id, 100)
+    if summary is None:
+        raise HTTPException(status_code=404, detail="Knowledge node not found")
+    if summary["node"]["node_type"] != "research_claim":
+        raise HTTPException(status_code=422, detail="Integrity chains require a research_claim node")
+    if limit < 1 or limit > 100:
+        raise HTTPException(status_code=422, detail="Limit must be between 1 and 100")
+    if expected_root is not None and (
+        len(expected_root) != 64
+        or any(character not in "0123456789abcdef" for character in expected_root.lower())
+    ):
+        raise HTTPException(status_code=422, detail="Expected root must be a 64-character SHA-256 hex digest")
+    snapshots = storage.list_knowledge_review_syntheses(node_id, limit)
+    chain = knowledge_integrity_chain.build_snapshot_integrity_chain(snapshots, expected_root)
+    chain["node_id"] = node_id
+    chain["requested_limit"] = limit
+    return chain
 
 
 @app.get("/internal/knowledge/nodes/{node_id}/review-synthesis/trend", dependencies=[Depends(require_token)])

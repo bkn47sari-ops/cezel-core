@@ -246,3 +246,15 @@ result fingerprint at creation. Existing snapshots receive a migration-time
 baseline, which can detect later changes but cannot prove they were never altered
 before that migration. Integrity status is not factual verification, and no model
 is called.
+
+
+## Knowledge Review Snapshot Integrity Chain v1
+
+Administrators can inspect the recent snapshot hash chain through
+`GET /internal/knowledge/nodes/{node_id}/review-synthesis/integrity-chain?limit=100`.
+The response contains per-snapshot content and identity checks, the previous-chain
+link, and a SHA-256 chain root. Save that root outside the CEZEL database to create
+an independent checkpoint. Supplying it later as `expected_root` reports whether
+the current requested window still matches the checkpoint. The endpoint covers at
+most the requested latest 100 snapshots; it is not an external signing service,
+and factual accuracy is not assessed.

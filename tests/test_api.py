@@ -1,4 +1,5 @@
 import pytest
+import uuid
 from fastapi.testclient import TestClient
 
 from app import storage
@@ -2721,3 +2722,64 @@ def test_knowledge_review_snapshot_integrity_detects_content_changes(client):
     assert changed.json()["integrity_verified"] is False
     assert changed.json()["integrity_status"] == "modified"
     assert changed.json()["factual_accuracy_verified"] is False
+
+
+
+def test_knowledge_review_integrity_chain_checkpoint_detects_changes(client):
+    claim = client.post("/internal/knowledge/nodes", headers=auth(), json={
+        "node_type": "research_claim", "label": "Chain claim", "external_ref": "chain-claim"
+    }).json()["node"]["node_id"]
+    first_result = {
+        "node_id": claim, "status": "awaiting_reviews", "review_count": 1,
+        "core_coverage": ["AI-1"], "missing_cores": ["AI-2", "AI-3"],
+        "all_cores_submitted": False, "agreements": [{"text": "A", "count": 1}],
+        "disagreements": [], "missing_context": [], "caveats": [],
+        "average_confidence": 0.5, "semantic_consensus_assessed": False,
+        "factual_accuracy_verified": False,
+    }
+    second_result = {**first_result, "review_count": 2, "core_coverage": ["AI-1", "AI-2"]}
+    storage.save_knowledge_review_synthesis(
+        str(uuid.uuid5(uuid.NAMESPACE_URL, f"cezel-review-snapshot:{claim}:source-one")),
+        claim, "source-one", first_result,
+    )
+    storage.save_knowledge_review_synthesis(
+        str(uuid.uuid5(uuid.NAMESPACE_URL, f"cezel-review-snapshot:{claim}:source-two")),
+        claim, "source-two", second_result,
+    )
+    url = f"/internal/knowledge/nodes/{claim}/review-synthesis/integrity-chain"
+    response = client.get(url, headers=auth())
+    assert response.status_code == 200
+    payload = response.json()
+    assert payload["count"] == 2
+    assert payload["chain_status"] == "intact"
+    assert payload["integrity_verified"] is True
+    assert payload["checkpoint_status"] == "not_provided"
+    assert len(payload["chain_root"]) == 64
+
+    checkpoint = payload["chain_root"]
+    verified = client.get(url, headers=auth(), params={"expected_root": checkpoint})
+    assert verified.json()["checkpoint_matches"] is True
+    assert verified.json()["checkpoint_status"] == "matches"
+
+    with storage.connect() as db:
+        storage._execute(
+            db,
+            "UPDATE knowledge_review_syntheses SET result_json = ? WHERE node_id = ? AND source_fingerprint = ?",
+            ('{"changed":true}', claim, "source-one"),
+        )
+    changed = client.get(url, headers=auth(), params={"expected_root": checkpoint})
+    assert changed.status_code == 200
+    assert changed.json()["chain_status"] == "modified"
+    assert changed.json()["integrity_verified"] is False
+    assert changed.json()["checkpoint_matches"] is False
+    assert changed.json()["checkpoint_status"] == "mismatch"
+    assert changed.json()["factual_accuracy_verified"] is False
+
+
+def test_knowledge_review_integrity_chain_validates_parameters(client):
+    claim = client.post("/internal/knowledge/nodes", headers=auth(), json={
+        "node_type": "research_claim", "label": "Chain validation", "external_ref": "chain-validation"
+    }).json()["node"]["node_id"]
+    url = f"/internal/knowledge/nodes/{claim}/review-synthesis/integrity-chain"
+    assert client.get(url, headers=auth(), params={"limit": 101}).status_code == 422
+    assert client.get(url, headers=auth(), params={"expected_root": "not-a-hash"}).status_code == 422
