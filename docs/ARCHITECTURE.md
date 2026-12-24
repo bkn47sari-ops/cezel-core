@@ -38,4 +38,4 @@ This document records the intended architecture. It is not evidence that model t
 
 ## Core operating protocol
 
-The intended task, delegation, result, and authority boundaries are specified in [CEZEL Core Protocol v1](CORE_PROTOCOL.md). The first orchestrator endpoint, `POST /internal/tasks/plan`, validates a task type and returns a proposed core assignment. It does not dispatch work or invoke a model; execution remains blocked until an inference runtime is configured.
+The intended task, delegation, result, and authority boundaries are specified in [CEZEL Core Protocol v1](CORE_PROTOCOL.md). The orchestrator now persists task plans through `POST /internal/tasks/plan`; administrators can list them with `GET /internal/tasks` and retrieve one with `GET /internal/tasks/{task_id}`. Migration 3 adds the task registry. Tasks remain `planned_not_dispatched`: no worker dispatch or model invocation occurs until an inference runtime is configured.
