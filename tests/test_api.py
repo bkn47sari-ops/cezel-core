@@ -2105,3 +2105,43 @@ def test_consensus_evaluation_requires_acknowledged_ballots(client, monkeypatch)
         json={"ballot_message_ids": ["ballot-1", "ballot-2"]},
     )
     assert response.status_code == 409
+
+
+
+def test_consensus_evaluation_is_persisted_and_idempotent(client, monkeypatch):
+    monkeypatch.setenv("CEZEL_AI_1_TOKEN", "ai-one-secret")
+    messages = {
+        "ballot-a": {"sender_core": "AI-1", "recipient_core": "AI-1", "status": "acknowledged",
+            "payload": {"message_type": "consensus_ballot", "decision_id": "release-99",
+                        "decision": "approve", "verified": False}},
+        "ballot-b": {"sender_core": "AI-2", "recipient_core": "AI-1", "status": "acknowledged",
+            "payload": {"message_type": "consensus_ballot", "decision_id": "release-99",
+                        "decision": "APPROVE", "verified": False}},
+    }
+    monkeypatch.setattr(storage, "get_core_message", lambda message_id: messages.get(message_id))
+    saved = {}
+    def persist(evaluation_id, decision_id, ballot_message_ids, result):
+        item = saved.get(evaluation_id)
+        created = item is None
+        if created:
+            item = {"evaluation_id": evaluation_id, "decision_id": decision_id,
+                    "ballot_message_ids": ballot_message_ids, "consensus": result,
+                    "created_at": "2026-12-24T00:00:00Z"}
+            saved[evaluation_id] = item
+        return item, created
+    monkeypatch.setattr(storage, "save_consensus_evaluation", persist)
+    monkeypatch.setattr(storage, "record_audit_event", lambda *args: None)
+    response = client.post(
+        "/internal/consensus/release-99/evaluate",
+        headers={"Authorization": "Bearer ai-one-secret"},
+        json={"ballot_message_ids": ["ballot-a", "ballot-b"]},
+    )
+    again = client.post(
+        "/internal/consensus/release-99/evaluate",
+        headers={"Authorization": "Bearer ai-one-secret"},
+        json={"ballot_message_ids": ["ballot-b", "ballot-a"]},
+    )
+    assert response.status_code == 200
+    assert again.status_code == 200
+    assert response.json()["evaluation_id"] == again.json()["evaluation_id"]
+    assert again.json()["idempotent"] is True

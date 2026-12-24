@@ -183,6 +183,16 @@ def _migration_plan() -> dict[int, tuple[str, ...]]:
             "ALTER TABLE research_reviews ADD COLUMN returned_message_id TEXT REFERENCES core_messages(message_id)",
             "CREATE UNIQUE INDEX IF NOT EXISTS idx_research_reviews_returned_message ON research_reviews(returned_message_id) WHERE returned_message_id IS NOT NULL",
         ),
+        14: (
+            """CREATE TABLE IF NOT EXISTS consensus_evaluations (
+                evaluation_id TEXT PRIMARY KEY,
+                decision_id TEXT NOT NULL,
+                ballot_message_ids_json TEXT NOT NULL,
+                result_json TEXT NOT NULL,
+                created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+            )""",
+            "CREATE INDEX IF NOT EXISTS idx_consensus_evaluations_decision ON consensus_evaluations(decision_id, created_at)",
+        ),
     }
 
 
@@ -947,3 +957,61 @@ def assess_research_claim_evidence(evidence_id: str, claim_key: str, excerpt: st
         "textual_match_only": True,
         "verified": False,
     }
+
+
+
+def save_consensus_evaluation(
+    evaluation_id: str,
+    decision_id: str,
+    ballot_message_ids: list[str],
+    result: dict[str, Any],
+) -> tuple[dict[str, Any], bool]:
+    """Persist one deterministic consensus evaluation; repeated IDs are idempotent."""
+    with connect() as db:
+        cursor = _execute(
+            db,
+            """INSERT INTO consensus_evaluations
+               (evaluation_id, decision_id, ballot_message_ids_json, result_json)
+               VALUES (?, ?, ?, ?)
+               ON CONFLICT(evaluation_id) DO NOTHING""",
+            (
+                evaluation_id,
+                decision_id,
+                json.dumps(ballot_message_ids, ensure_ascii=False),
+                json.dumps(result, ensure_ascii=False),
+            ),
+        )
+        created = cursor.rowcount > 0
+        row = _execute(
+            db,
+            """SELECT evaluation_id, decision_id, ballot_message_ids_json,
+                      result_json, created_at
+               FROM consensus_evaluations WHERE evaluation_id = ?""",
+            (evaluation_id,),
+        ).fetchone()
+    if row is None:
+        raise RuntimeError("Consensus evaluation did not persist")
+    item = dict(row)
+    item["ballot_message_ids"] = json.loads(item.pop("ballot_message_ids_json"))
+    item["consensus"] = json.loads(item.pop("result_json"))
+    return item, created
+
+
+def list_consensus_evaluations(decision_id: str, limit: int = 50) -> list[dict[str, Any]]:
+    bounded_limit = max(1, min(limit, 100))
+    with connect() as db:
+        rows = _execute(
+            db,
+            """SELECT evaluation_id, decision_id, ballot_message_ids_json,
+                      result_json, created_at
+               FROM consensus_evaluations
+               WHERE decision_id = ? ORDER BY created_at DESC, evaluation_id DESC LIMIT ?""",
+            (decision_id, bounded_limit),
+        ).fetchall()
+    results = []
+    for row in rows:
+        item = dict(row)
+        item["ballot_message_ids"] = json.loads(item.pop("ballot_message_ids_json"))
+        item["consensus"] = json.loads(item.pop("result_json"))
+        results.append(item)
+    return results

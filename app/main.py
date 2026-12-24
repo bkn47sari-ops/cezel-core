@@ -1354,8 +1354,45 @@ def evaluate_core_consensus(
         result = consensus.evaluate_ballots(ballots)
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc))
-    storage.record_audit_event("consensus.evaluated", _core_actor_scope("AI-1", authorization), "AI-1", result["status"])
-    return {"decision_id": decision_id, "consensus": result}
+    evaluation_identity = {
+        "decision_id": decision_id,
+        "ballot_message_ids": sorted(request.ballot_message_ids),
+    }
+    evaluation_id = hashlib.sha256(
+        json.dumps(evaluation_identity, sort_keys=True, separators=(",", ":")).encode("utf-8")
+    ).hexdigest()
+    saved, created = storage.save_consensus_evaluation(
+        evaluation_id, decision_id, sorted(request.ballot_message_ids), result
+    )
+    if created:
+        storage.record_audit_event(
+            "consensus.evaluated",
+            _core_actor_scope("AI-1", authorization),
+            "AI-1",
+            result["status"],
+        )
+    return {
+        "decision_id": decision_id,
+        "evaluation_id": evaluation_id,
+        "consensus": saved["consensus"],
+        "created_at": saved["created_at"],
+        "idempotent": not created,
+    }
+
+
+@app.get("/internal/consensus/{decision_id}/history")
+def get_consensus_history(
+    decision_id: str,
+    limit: int = 50,
+    authorization: str | None = Header(default=None),
+) -> dict[str, object]:
+    require_token(authorization)
+    if not decision_id or len(decision_id) > 120:
+        raise HTTPException(status_code=422, detail="Decision ID must be 1–120 characters")
+    return {
+        "decision_id": decision_id,
+        "evaluations": storage.list_consensus_evaluations(decision_id, limit),
+    }
 
 
 @app.post("/internal/research/claims/{claim_key}/technical-review")

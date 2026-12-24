@@ -431,3 +431,8 @@ strings. A tie returns `no_consensus`. Only one ballot per core is accepted in
 an evaluation. The mechanism does not infer semantic equivalence, apply weights,
 verify facts, or grant automatic approval. Ballot submission is idempotent for
 identical content and decision IDs.
+
+
+## Consensus evaluation history
+
+Consensus evaluations are stored in the `consensus_evaluations` table. The evaluation identity is a SHA-256 digest of the decision ID and sorted ballot message IDs, so submitting the same set of acknowledged ballots again returns the same stored evaluation rather than creating a duplicate. AI-1 can inspect saved evaluations with `GET /internal/consensus/{decision_id}/history`; this endpoint requires the admin bearer token. History is an audit record of the deterministic vote, not proof that the selected decision is correct. A different set of ballots creates a separate evaluation.
