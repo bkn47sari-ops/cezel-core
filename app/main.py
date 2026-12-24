@@ -9,7 +9,7 @@ from fastapi import Depends, FastAPI, Header, HTTPException
 from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field
 
-from app import inference, storage
+from app import inference, orchestrator, storage
 
 Core = Literal["AI-1", "AI-2", "AI-3"]
 
@@ -35,6 +35,12 @@ class ChatRequest(BaseModel):
 
 class TaskPlanRequest(BaseModel):
     task_type: Literal["analysis", "software", "research"]
+    objective: str = Field(min_length=5, max_length=4000)
+    constraints: list[str] = Field(default_factory=list, max_length=20)
+
+
+class OrchestratorPlanRequest(BaseModel):
+    mode: Literal["parallel_review", "sequential_review", "analysis_then_engineering"]
     objective: str = Field(min_length=5, max_length=4000)
     constraints: list[str] = Field(default_factory=list, max_length=20)
 
@@ -146,6 +152,45 @@ def models() -> dict[str, object]:
         "provider": "self_hosted_or_custom",
         "inference": inference.backend_status(),
         "inference_ready": inference.backend_status()["ready"],
+    }
+
+
+@app.post("/internal/orchestrator/plan", dependencies=[Depends(require_token)])
+def orchestrator_plan(request: OrchestratorPlanRequest) -> dict[str, object]:
+    plan_id = str(uuid.uuid4())
+    blueprints = orchestrator.build_plan(request.mode, request.objective)
+    created: list[dict[str, object]] = []
+    task_ids: list[str] = []
+    for blueprint in blueprints:
+        task_id = str(uuid.uuid4())
+        dependencies = blueprint["depends_on_stages"]
+        task_constraints = list(request.constraints)
+        task_constraints.append(f"orchestrator_plan_id={plan_id}")
+        if dependencies:
+            task_constraints.append(f"depends_on_task_id={task_ids[dependencies[0]]}")
+        task = storage.create_task(
+            task_id=task_id,
+            task_type=blueprint["task_type"],
+            assigned_core=blueprint["core"],
+            objective=blueprint["objective"],
+            constraints=task_constraints,
+        )
+        task_ids.append(task_id)
+        created.append({
+            **blueprint,
+            "task_id": task_id,
+            "status": task["status"],
+            "depends_on_task_ids": [task_ids[index] for index in dependencies],
+        })
+        storage.record_audit_event("orchestrator.task_planned", "admin", blueprint["core"], task_id)
+    storage.record_audit_event("orchestrator.plan_created", "admin", "ORCHESTRATOR", plan_id)
+    return {
+        "plan_id": plan_id,
+        "mode": request.mode,
+        "status": "planned_not_dispatched",
+        "tasks": created,
+        "execution": "not_started",
+        "message": "Tasks are saved but not queued. Dependency enforcement and model execution are not active.",
     }
 
 
