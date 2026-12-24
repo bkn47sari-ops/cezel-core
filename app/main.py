@@ -9,7 +9,7 @@ from fastapi import Depends, FastAPI, Header, HTTPException
 from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field
 
-from app import aggregation, inference, orchestrator, storage
+from app import aggregation, inference, intelligence, orchestrator, storage
 
 Core = Literal["AI-1", "AI-2", "AI-3"]
 
@@ -44,6 +44,12 @@ class OrchestratorPlanRequest(BaseModel):
     objective: str = Field(min_length=5, max_length=4000)
     constraints: list[str] = Field(default_factory=list, max_length=20)
 
+
+
+class IntelligenceBlueprintRequest(BaseModel):
+    mode: Literal["parallel_review", "sequential_review", "analysis_then_engineering"]
+    objective: str = Field(min_length=5, max_length=4000)
+    constraints: list[str] = Field(default_factory=list, max_length=20)
 
 class WorkerClaimRequest(BaseModel):
     worker_id: str = Field(min_length=3, max_length=80, pattern=r"^[a-zA-Z0-9._-]+$")
@@ -159,6 +165,18 @@ def models() -> dict[str, object]:
         "inference": inference.backend_status(),
         "inference_ready": inference.backend_status()["ready"],
     }
+
+
+@app.post("/internal/intelligence/blueprint", dependencies=[Depends(require_token)])
+def intelligence_blueprint(request: IntelligenceBlueprintRequest) -> dict[str, object]:
+    try:
+        return intelligence.build_blueprint(
+            request.mode,
+            request.objective,
+            request.constraints,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc))
 
 
 @app.post("/internal/orchestrator/plan", dependencies=[Depends(require_token)])
