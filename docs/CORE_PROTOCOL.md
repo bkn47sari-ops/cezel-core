@@ -74,7 +74,7 @@ This contract remains the target result schema. The current task registry stores
 `parallel_review`, `sequential_review`, or
 `analysis_then_engineering`. It creates persisted task records for the
 selected cores, assigns a plan identifier, and records predecessor task IDs
-for sequential stages. Every task remains `planned_not_dispatched`.
+for sequential stages. Every task remains `planned_not_dispatched` until manually queued.
 The endpoint does not queue tasks, and the worker does not yet enforce
 dependency metadata. This prevents a sequential workflow from accidentally
 running out of order. Dependency-aware dispatch and result aggregation remain
