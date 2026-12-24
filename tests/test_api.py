@@ -2457,3 +2457,41 @@ def test_knowledge_graph_path_unreachable_and_validation(client):
     invalid = client.get(f"/internal/knowledge/path?start_node_id={a}&target_node_id={b}&max_depth=11",
                          headers=auth())
     assert invalid.status_code == 422
+
+
+
+def test_knowledge_review_results_require_ack_and_are_core_scoped(client):
+    claim = client.post("/internal/knowledge/nodes", headers=auth(), json={
+        "node_type": "research_claim", "label": "Review result claim", "external_ref": "review-result-claim"
+    }).json()["node"]["node_id"]
+    sources = []
+    for ref in ("result-source-a", "result-source-b"):
+        sources.append(client.post("/internal/knowledge/nodes", headers=auth(), json={
+            "node_type": "evidence", "label": ref, "external_ref": ref
+        }).json()["node"]["node_id"])
+    for source, relation in zip(sources, ("supports", "contradicts")):
+        client.post("/internal/knowledge/edges", headers=auth(), json={
+            "source_node_id": source, "target_node_id": claim, "relation_type": relation
+        })
+    dispatch = client.post(f"/internal/knowledge/nodes/{claim}/review-requests", headers=auth())
+    request_id = next(x["request_id"] for x in dispatch.json()["requests"] if x["assigned_core"] == "AI-1")
+    headers = {"Authorization": "Bearer ai-one-review"}
+    payload = {"summary": "Structure appears consistent.", "agreements": ["Scope identified"],
+               "disagreements": [], "missing_context": ["Publication date"],
+               "caveats": ["No factual verification"], "confidence": 0.7,
+               "factual_accuracy_verified": False}
+    early = client.post(f"/internal/knowledge/review-inbox/AI-1/{request_id}/result", headers=headers, json=payload)
+    assert early.status_code == 409
+    ack = client.post(f"/internal/knowledge/review-inbox/AI-1/{request_id}/ack", headers=headers)
+    assert ack.status_code == 200
+    submitted = client.post(f"/internal/knowledge/review-inbox/AI-1/{request_id}/result", headers=headers, json=payload)
+    assert submitted.status_code == 200 and submitted.json()["created"] is True
+    repeated = client.post(f"/internal/knowledge/review-inbox/AI-1/{request_id}/result", headers=headers, json=payload)
+    assert repeated.status_code == 200 and repeated.json()["idempotent"] is True
+    wrong = client.post(f"/internal/knowledge/review-inbox/AI-2/{request_id}/result",
+                        headers={"Authorization": "Bearer ai-two-review"}, json=payload)
+    assert wrong.status_code == 409
+    report = client.get(f"/internal/knowledge/nodes/{claim}/review-results", headers=auth())
+    assert report.status_code == 200 and report.json()["result_count"] == 1
+    assert report.json()["all_cores_submitted"] is False
+    assert report.json()["factual_accuracy_verified"] is False

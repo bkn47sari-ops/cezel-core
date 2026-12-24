@@ -544,3 +544,15 @@ context and source metadata. Each core reads its own pending queue at
 Requests are idempotent per claim/core. Acknowledgement records receipt only;
 it does not mean a model ran or that a review was completed. This release
 does not invoke inference and does not verify factual accuracy.
+
+
+## Knowledge Graph v7: Core review result submissions
+
+Each assigned core may submit one structured result to
+`POST /internal/knowledge/review-inbox/{core}/{request_id}/result` after acknowledging
+its own request. Results are scoped to the assigned core and persisted append-only.
+The request accepts a summary, agreements, disagreements, missing context, caveats,
+and a confidence value. Repeating the identical submission is idempotent; a different
+second submission is rejected. Administrators retrieve collected results through
+`GET /internal/knowledge/nodes/{node_id}/review-results`.
+This stores submitted content but does not execute a model or establish factual accuracy.

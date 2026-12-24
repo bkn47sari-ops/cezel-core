@@ -47,6 +47,16 @@ class KnowledgeEdgeRequest(BaseModel):
     metadata: dict[str, object] = Field(default_factory=dict)
 
 
+class KnowledgeReviewResultRequest(BaseModel):
+    summary: str = Field(min_length=1, max_length=2000)
+    agreements: list[str] = Field(default_factory=list, max_length=20)
+    disagreements: list[str] = Field(default_factory=list, max_length=20)
+    missing_context: list[str] = Field(default_factory=list, max_length=20)
+    caveats: list[str] = Field(default_factory=list, max_length=20)
+    confidence: float = Field(ge=0.0, le=1.0)
+    factual_accuracy_verified: Literal[False] = False
+
+
 class ChatRequest(BaseModel):
     core: Core = "AI-1"
     message: str = Field(min_length=1, max_length=12000)
@@ -1864,6 +1874,35 @@ def acknowledge_knowledge_review(core: Core, request_id: str,
     storage.record_audit_event("knowledge.review_request_acknowledged",
                                _core_actor_scope(core, authorization), core, request_id)
     return {"request": item, "acknowledged": True, "execution": "not_started"}
+
+
+@app.post("/internal/knowledge/review-inbox/{core}/{request_id}/result")
+def submit_knowledge_review(core: Core, request_id: str, request: KnowledgeReviewResultRequest,
+                            authorization: str | None = Header(default=None)) -> dict[str, object]:
+    require_core_token(core, authorization)
+    result = request.model_dump()
+    item, status = storage.submit_knowledge_review_result(request_id, core, result)
+    if status == "not_eligible":
+        raise HTTPException(status_code=409, detail="Request must be acknowledged by its assigned core first")
+    if status == "conflict":
+        raise HTTPException(status_code=409, detail="A different result already exists for this request")
+    if status == "created":
+        storage.record_audit_event("knowledge.review_result_submitted",
+                                   _core_actor_scope(core, authorization), core, request_id)
+    return {"review": item, "created": status == "created", "idempotent": status == "duplicate",
+            "factual_accuracy_verified": False}
+
+
+@app.get("/internal/knowledge/nodes/{node_id}/review-results", dependencies=[Depends(require_token)])
+def get_knowledge_review_results(node_id: str) -> dict[str, object]:
+    summary = storage.summarize_knowledge_conflicts(node_id, 100)
+    if summary is None:
+        raise HTTPException(status_code=404, detail="Knowledge node not found")
+    if summary["node"]["node_type"] != "research_claim":
+        raise HTTPException(status_code=422, detail="Review results require a research_claim node")
+    results = storage.list_knowledge_review_results(node_id)
+    return {"node_id": node_id, "results": results, "result_count": len(results),
+            "all_cores_submitted": len(results) == 3, "factual_accuracy_verified": False}
 
 
 @app.get("/internal/knowledge/nodes/{node_id}/traverse", dependencies=[Depends(require_token)])

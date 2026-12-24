@@ -241,6 +241,15 @@ def _migration_plan() -> dict[int, tuple[str, ...]]:
             )""",
             "CREATE INDEX IF NOT EXISTS idx_knowledge_review_inbox ON knowledge_review_requests(assigned_core, status, created_at)",
         ),
+        18: (
+            """CREATE TABLE IF NOT EXISTS knowledge_review_results (
+                request_id TEXT PRIMARY KEY REFERENCES knowledge_review_requests(request_id) ON DELETE CASCADE,
+                assigned_core TEXT NOT NULL CHECK (assigned_core IN ('AI-1', 'AI-2', 'AI-3')),
+                result_json TEXT NOT NULL,
+                submitted_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+            )""",
+            "CREATE INDEX IF NOT EXISTS idx_knowledge_review_results_core ON knowledge_review_results(assigned_core, submitted_at)",
+        ),
     }
 
 
@@ -1444,3 +1453,35 @@ def find_knowledge_path(start_node_id, target_node_id, max_depth=5):
         clean_edges.append(edge)
     return {"found": True, "path_length": len(clean_edges),
             "nodes": path_nodes, "edges": clean_edges, "traversal": "undirected"}
+
+
+def submit_knowledge_review_result(request_id, assigned_core, result):
+    serialized = json.dumps(result, ensure_ascii=False, sort_keys=True)
+    with connect() as db:
+        request = _execute(db, "SELECT assigned_core, status FROM knowledge_review_requests WHERE request_id = ?", (request_id,)).fetchone()
+        if request is None or request["assigned_core"] != assigned_core or request["status"] != "acknowledged":
+            return None, "not_eligible"
+        cursor = _execute(db, """INSERT INTO knowledge_review_results
+            (request_id, assigned_core, result_json) VALUES (?, ?, ?)
+            ON CONFLICT(request_id) DO NOTHING""", (request_id, assigned_core, serialized))
+        created = cursor.rowcount > 0
+        row = _execute(db, "SELECT request_id, assigned_core, result_json, submitted_at FROM knowledge_review_results WHERE request_id = ?", (request_id,)).fetchone()
+    item = dict(row)
+    item["result"] = json.loads(item.pop("result_json"))
+    if not created and item["result"] != result:
+        return item, "conflict"
+    return item, "created" if created else "duplicate"
+
+
+def list_knowledge_review_results(node_id):
+    with connect() as db:
+        rows = _execute(db, """SELECT r.request_id, r.node_id, r.assigned_core, r.review_role,
+            r.status, x.result_json, x.submitted_at FROM knowledge_review_requests r
+            JOIN knowledge_review_results x ON x.request_id = r.request_id
+            WHERE r.node_id = ? ORDER BY r.assigned_core""", (node_id,)).fetchall()
+    results = []
+    for row in rows:
+        item = dict(row)
+        item["result"] = json.loads(item.pop("result_json"))
+        results.append(item)
+    return results
