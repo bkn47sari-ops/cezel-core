@@ -115,6 +115,21 @@ def _migration_plan() -> dict[int, tuple[str, ...]]:
             )""",
             "CREATE INDEX IF NOT EXISTS idx_task_dependencies_parent ON task_dependencies(depends_on_task_id)",
         ),
+        8: (
+            """CREATE TABLE IF NOT EXISTS core_messages (
+                message_id TEXT PRIMARY KEY,
+                sender_core TEXT NOT NULL,
+                recipient_core TEXT NOT NULL,
+                task_id TEXT,
+                payload_json TEXT NOT NULL,
+                status TEXT NOT NULL DEFAULT 'pending',
+                created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                acknowledged_at TEXT,
+                CHECK (sender_core != recipient_core),
+                CHECK (status IN ('pending', 'acknowledged'))
+            )""",
+            "CREATE INDEX IF NOT EXISTS idx_core_messages_inbox ON core_messages(recipient_core, status, created_at)",
+        ),
     }
 
 
@@ -185,6 +200,75 @@ def delete_memory(core: str, memory_key: str) -> bool:
             (core, memory_key),
         )
     return cursor.rowcount > 0
+
+
+def create_core_message(
+    message_id: str,
+    sender_core: str,
+    recipient_core: str,
+    payload: dict[str, Any],
+    task_id: str | None = None,
+) -> dict[str, Any]:
+    with connect() as db:
+        _execute(
+            db,
+            """INSERT INTO core_messages
+               (message_id, sender_core, recipient_core, task_id, payload_json)
+               VALUES (?, ?, ?, ?, ?)""",
+            (message_id, sender_core, recipient_core, task_id, json.dumps(payload, ensure_ascii=False)),
+        )
+    return get_core_message(message_id) or {}
+
+
+def get_core_message(message_id: str) -> dict[str, Any] | None:
+    with connect() as db:
+        row = _execute(
+            db,
+            """SELECT message_id, sender_core, recipient_core, task_id,
+                      payload_json, status, created_at, acknowledged_at
+               FROM core_messages WHERE message_id = ?""",
+            (message_id,),
+        ).fetchone()
+    if row is None:
+        return None
+    result = dict(row)
+    result["payload"] = json.loads(result.pop("payload_json"))
+    return result
+
+
+def list_core_messages(recipient_core: str, limit: int = 100) -> list[dict[str, Any]]:
+    bounded_limit = max(1, min(limit, 200))
+    with connect() as db:
+        rows = _execute(
+            db,
+            """SELECT message_id, sender_core, recipient_core, task_id,
+                      payload_json, status, created_at, acknowledged_at
+               FROM core_messages
+               WHERE recipient_core = ? AND status = 'pending'
+               ORDER BY created_at ASC LIMIT ?""",
+            (recipient_core, bounded_limit),
+        ).fetchall()
+    results = []
+    for row in rows:
+        item = dict(row)
+        item["payload"] = json.loads(item.pop("payload_json"))
+        results.append(item)
+    return results
+
+
+def acknowledge_core_message(message_id: str, recipient_core: str) -> dict[str, Any] | None:
+    with connect() as db:
+        _execute(
+            db,
+            """UPDATE core_messages
+               SET status = 'acknowledged', acknowledged_at = CURRENT_TIMESTAMP
+               WHERE message_id = ? AND recipient_core = ? AND status = 'pending'""",
+            (message_id, recipient_core),
+        )
+    message = get_core_message(message_id)
+    if message is None or message["recipient_core"] != recipient_core or message["status"] != "acknowledged":
+        return None
+    return message
 
 
 def create_proposal(core: str, title: str, description: str) -> dict[str, Any]:
