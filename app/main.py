@@ -912,7 +912,11 @@ def compare_research_claims(
     require_core_token("AI-3", authorization)
     if len(claim_key) > 200:
         raise HTTPException(status_code=422, detail="Claim key is too long")
-    comparison = storage.compare_research_claims(claim_key)\n    comparison["source_independence"] = research_intelligence.analyze_source_independence(comparison["entries"])\n    return {"comparison": comparison}
+    comparison = storage.compare_research_claims(claim_key)
+    comparison["source_independence"] = research_intelligence.analyze_source_independence(
+        comparison["entries"]
+    )
+    return {"comparison": comparison}
 
 
 @app.get("/internal/audit", dependencies=[Depends(require_token)])
