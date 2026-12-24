@@ -234,3 +234,9 @@ def list_audit_events(limit: int = 100) -> list[dict[str, Any]]:
             (bounded_limit,),
         ).fetchall()
     return [dict(row) for row in rows]
+
+
+def check_connection() -> bool:
+    with connect() as db:
+        row = _execute(db, "SELECT 1 AS ready").fetchone()
+    return bool(row and row["ready"] == 1)
