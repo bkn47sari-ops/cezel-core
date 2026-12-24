@@ -134,17 +134,37 @@ def plan_task(request: TaskPlanRequest) -> dict[str, object]:
         "research": ("AI-3", "research, creativity and strategy"),
     }
     assigned_core, role = assignments[request.task_type]
+    task_id = str(uuid.uuid4())
+    task = storage.create_task(
+        task_id=task_id,
+        task_type=request.task_type,
+        assigned_core=assigned_core,
+        objective=request.objective,
+        constraints=request.constraints,
+    )
+    storage.record_audit_event("task.plan", "admin", assigned_core, task_id)
     return {
-        "task_id": str(uuid.uuid4()),
-        "status": "planned_not_dispatched",
-        "task_type": request.task_type,
-        "assigned_core": assigned_core,
+        **task,
         "core_role": role,
-        "objective": request.objective,
-        "constraints": request.constraints,
         "execution": "blocked",
-        "reason": "Core inference runtime is not configured; no model was called.",
+        "reason": "Core inference runtime is not configured; task was saved but no model was called.",
     }
+
+
+@app.get("/internal/tasks", dependencies=[Depends(require_token)])
+def get_tasks(
+    status: Literal["planned_not_dispatched"] | None = None,
+    limit: int = 100,
+) -> dict[str, object]:
+    return {"tasks": storage.list_tasks(status, limit)}
+
+
+@app.get("/internal/tasks/{task_id}", dependencies=[Depends(require_token)])
+def get_task(task_id: str) -> dict[str, object]:
+    task = storage.get_task(task_id)
+    if task is None:
+        raise HTTPException(status_code=404, detail="Task not found")
+    return {"task": task}
 
 
 @app.post("/internal/chat", dependencies=[Depends(require_token)])
