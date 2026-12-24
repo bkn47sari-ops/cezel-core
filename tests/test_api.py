@@ -1630,3 +1630,50 @@ def test_contextual_claim_analysis_uses_configured_model_and_validates_output(cl
 def test_contextual_claim_analysis_requires_ai3_auth(client):
     response = client.post("/internal/research/claims/capacity/contextual-analysis")
     assert response.status_code == 401
+
+
+def test_research_handoff_sends_bounded_packet_to_ai1_inbox(client, monkeypatch):
+    from app import storage
+
+    monkeypatch.setenv("CEZEL_AI_3_TOKEN", "ai-three-secret")
+    captured = {}
+    monkeypatch.setattr(storage, "compare_research_claims", lambda key: {
+        "claim_key": key, "evidence_count": 1,
+        "entries": [{
+            "evidence_id": "ev-42", "url": "https://research.example.org/report",
+            "title": "Capacity report", "publisher": "Research Org",
+            "published_at": "2026-12-20", "content_sha256": "a" * 64,
+            "value": 42, "support_status": "textual_value_match",
+            "evidence_excerpt": "Capacity reached 42 units.",
+        }],
+    })
+
+    def fake_create_core_message(**kwargs):
+        captured.update(kwargs)
+        return {"message_id": kwargs["message_id"],
+                "sender_core": kwargs["sender_core"],
+                "recipient_core": kwargs["recipient_core"],
+                "payload": kwargs["payload"], "status": "pending"}
+
+    monkeypatch.setattr(storage, "create_core_message", fake_create_core_message)
+    monkeypatch.setattr(storage, "record_audit_event", lambda *args: None)
+    response = client.post(
+        "/internal/research/claims/capacity/handoff-to-ai1",
+        headers={"Authorization": "Bearer ai-three-secret"},
+    )
+    assert response.status_code == 200
+    body = response.json()
+    assert body["delivery"] == "pending_acknowledgement"
+    assert body["execution"] == "not_started"
+    assert body["verified"] is False
+    assert captured["sender_core"] == "AI-3"
+    assert captured["recipient_core"] == "AI-1"
+    packet = captured["payload"]
+    assert packet["message_type"] == "research_independent_review_request"
+    assert packet["review_contract"]["must_not_assume_ai3_is_correct"] is True
+    assert packet["evidence"][0]["evidence_id"] == "ev-42"
+
+
+def test_research_handoff_requires_ai3_auth(client):
+    response = client.post("/internal/research/claims/capacity/handoff-to-ai1")
+    assert response.status_code == 401
