@@ -272,3 +272,13 @@ This is not fact verification. It does not understand negation, units, context,
 tables, paraphrases, source reliability, or whether the source itself is
 truthful. A literal match is only a traceable textual support signal and never
 sets `verified=true`.
+
+
+## Research Intelligence v2
+
+The claim comparison endpoint adds a source-independence summary based on exact
+URL hostnames. Multiple pages on one hostname count as one host. Distinct
+hostnames are reported as source diversity, not proof of separate ownership or
+editorial independence. The analysis does not determine source credibility or
+which conflicting submitted value is correct. It is deterministic metadata
+analysis and does not call an AI model.
