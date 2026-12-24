@@ -919,6 +919,9 @@ def compare_research_claims(
     comparison["evidence_quality"] = research_intelligence.assess_claim_evidence_quality(
         comparison["entries"]
     )
+    comparison["contradiction_analysis"] = research_intelligence.analyze_claim_contradictions(
+        comparison["entries"]
+    )
     return {"comparison": comparison}
 
 
