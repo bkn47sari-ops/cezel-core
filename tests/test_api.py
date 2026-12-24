@@ -1063,3 +1063,36 @@ def test_core_message_acknowledgement_is_recipient_only(client, monkeypatch):
         headers={"Authorization": "Bearer ai-one-secret"},
     )
     assert denied.status_code == 401
+
+
+def test_intelligence_blueprint_is_authenticated_and_does_not_execute(client):
+    unauthorized = client.post(
+        "/internal/intelligence/blueprint",
+        json={"mode": "parallel_review", "objective": "Assess the prototype"},
+    )
+    assert unauthorized.status_code == 401
+
+    response = client.post(
+        "/internal/intelligence/blueprint",
+        headers=auth(),
+        json={
+            "mode": "parallel_review",
+            "objective": "Assess the prototype",
+            "constraints": ["No external API"],
+        },
+    )
+    assert response.status_code == 200
+    body = response.json()
+    assert body["status"] == "blueprint_only"
+    assert body["execution"] == "not_started"
+    assert len(body["stages"]) == 3
+    assert all(stage["output_contract"]["required_fields"] for stage in body["stages"])
+
+
+def test_intelligence_blueprint_rejects_invalid_mode(client):
+    response = client.post(
+        "/internal/intelligence/blueprint",
+        headers=auth(),
+        json={"mode": "automatic_magic", "objective": "Assess the prototype"},
+    )
+    assert response.status_code == 422
