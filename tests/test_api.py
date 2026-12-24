@@ -1677,3 +1677,76 @@ def test_research_handoff_sends_bounded_packet_to_ai1_inbox(client, monkeypatch)
 def test_research_handoff_requires_ai3_auth(client):
     response = client.post("/internal/research/claims/capacity/handoff-to-ai1")
     assert response.status_code == 401
+
+
+
+def test_ai1_can_submit_one_review_only_after_acknowledging_handoff(client, monkeypatch):
+    from app import storage
+
+    monkeypatch.setenv("CEZEL_AI_1_TOKEN", "ai-one-secret")
+    message = {
+        "message_id": "handoff-123",
+        "sender_core": "AI-3",
+        "recipient_core": "AI-1",
+        "status": "acknowledged",
+        "payload": {
+            "message_type": "research_independent_review_request",
+            "claim_key": "capacity",
+            "evidence": [{"evidence_id": "ev-1"}],
+        },
+    }
+    monkeypatch.setattr(storage, "get_core_message", lambda message_id: message)
+    saved = {}
+    def fake_create_research_review(**kwargs):
+        saved.update(kwargs)
+        return {"message_id": kwargs["message_id"], "claim_key": kwargs["claim_key"],
+                "reviewer_core": "AI-1", "review": kwargs["review"]}
+    monkeypatch.setattr(storage, "create_research_review", fake_create_research_review)
+    monkeypatch.setattr(storage, "get_research_review", lambda message_id: None)
+    monkeypatch.setattr(storage, "record_audit_event", lambda *args: None)
+
+    response = client.post(
+        "/internal/research/reviews/handoff-123",
+        headers={"Authorization": "Bearer ai-one-secret"},
+        json={
+            "summary": "The submitted value is supported by the supplied excerpt.",
+            "agreements": ["The excerpt contains the stated value."],
+            "evidence_ids": ["ev-1"],
+            "confidence": 0.7,
+            "verified": False,
+        },
+    )
+    assert response.status_code == 200
+    assert response.json()["verified"] is False
+    assert saved["claim_key"] == "capacity"
+    assert saved["review"]["verified"] is False
+
+
+def test_ai1_review_rejects_unacknowledged_handoff_and_unknown_evidence(client, monkeypatch):
+    from app import storage
+
+    monkeypatch.setenv("CEZEL_AI_1_TOKEN", "ai-one-secret")
+    message = {
+        "message_id": "handoff-123", "sender_core": "AI-3", "recipient_core": "AI-1",
+        "status": "pending",
+        "payload": {"message_type": "research_independent_review_request",
+                    "claim_key": "capacity", "evidence": [{"evidence_id": "ev-1"}]},
+    }
+    monkeypatch.setattr(storage, "get_core_message", lambda message_id: message)
+    headers = {"Authorization": "Bearer ai-one-secret"}
+    payload = {"summary": "Review", "confidence": 0.5, "verified": False}
+    response = client.post("/internal/research/reviews/handoff-123", headers=headers, json=payload)
+    assert response.status_code == 409
+
+    message["status"] = "acknowledged"
+    payload["evidence_ids"] = ["not-in-handoff"]
+    response = client.post("/internal/research/reviews/handoff-123", headers=headers, json=payload)
+    assert response.status_code == 422
+
+
+def test_ai1_review_requires_ai1_auth(client):
+    response = client.post(
+        "/internal/research/reviews/handoff-123",
+        json={"summary": "Review", "confidence": 0.5, "verified": False},
+    )
+    assert response.status_code == 503 or response.status_code == 401
