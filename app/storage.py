@@ -1,3 +1,4 @@
+import json
 import os
 import sqlite3
 from contextlib import contextmanager
@@ -76,6 +77,19 @@ def _migration_plan() -> dict[int, tuple[str, ...]]:
                 created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
             )""",
             "CREATE INDEX IF NOT EXISTS idx_audit_events_created_at ON audit_events(created_at)",
+        ),
+        3: (
+            """CREATE TABLE IF NOT EXISTS tasks (
+                task_id TEXT PRIMARY KEY,
+                task_type TEXT NOT NULL,
+                assigned_core TEXT NOT NULL,
+                objective TEXT NOT NULL,
+                constraints_json TEXT NOT NULL DEFAULT '[]',
+                status TEXT NOT NULL,
+                created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+            )""",
+            "CREATE INDEX IF NOT EXISTS idx_tasks_created_at ON tasks(created_at)",
+            "CREATE INDEX IF NOT EXISTS idx_tasks_status ON tasks(status)",
         ),
     }
 
@@ -240,3 +254,68 @@ def check_connection() -> bool:
     with connect() as db:
         row = _execute(db, "SELECT 1 AS ready").fetchone()
     return bool(row and row["ready"] == 1)
+
+
+
+def create_task(
+    task_id: str,
+    task_type: str,
+    assigned_core: str,
+    objective: str,
+    constraints: list[str],
+    status: str = "planned_not_dispatched",
+) -> dict[str, Any]:
+    with connect() as db:
+        _execute(
+            db,
+            """INSERT INTO tasks
+               (task_id, task_type, assigned_core, objective, constraints_json, status)
+               VALUES (?, ?, ?, ?, ?, ?)""",
+            (task_id, task_type, assigned_core, objective, json.dumps(constraints), status),
+        )
+    result = get_task(task_id)
+    if result is None:
+        raise RuntimeError("Task write did not persist")
+    return result
+
+
+def _task_dict(row: Any) -> dict[str, Any] | None:
+    result = _row_dict(row)
+    if result is None:
+        return None
+    result["constraints"] = json.loads(result.pop("constraints_json"))
+    return result
+
+
+def get_task(task_id: str) -> dict[str, Any] | None:
+    with connect() as db:
+        row = _execute(
+            db,
+            """SELECT task_id, task_type, assigned_core, objective,
+                      constraints_json, status, created_at
+               FROM tasks WHERE task_id = ?""",
+            (task_id,),
+        ).fetchone()
+    return _task_dict(row)
+
+
+def list_tasks(status: str | None = None, limit: int = 100) -> list[dict[str, Any]]:
+    bounded_limit = max(1, min(limit, 500))
+    with connect() as db:
+        if status:
+            rows = _execute(
+                db,
+                """SELECT task_id, task_type, assigned_core, objective,
+                          constraints_json, status, created_at
+                   FROM tasks WHERE status = ? ORDER BY created_at DESC LIMIT ?""",
+                (status, bounded_limit),
+            ).fetchall()
+        else:
+            rows = _execute(
+                db,
+                """SELECT task_id, task_type, assigned_core, objective,
+                          constraints_json, status, created_at
+                   FROM tasks ORDER BY created_at DESC LIMIT ?""",
+                (bounded_limit,),
+            ).fetchall()
+    return [_task_dict(row) for row in rows]
