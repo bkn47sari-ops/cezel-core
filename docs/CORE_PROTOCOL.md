@@ -185,3 +185,16 @@ guarantee the destination IP is public. It must not be treated as a secure
 fetcher. Before any network retrieval is implemented, the fetcher must
 validate DNS answers, reject private/reserved destinations, pin the vetted
 address, enforce response-size and timeout limits, and disable redirects.
+
+
+## Research DNS Preflight v1
+
+AI-3 can call `POST /internal/research/source-dns-check` after the source
+hostname policy check. DNS resolution is attempted only for an exact
+allowlisted HTTPS hostname. Every returned address must be globally routable;
+a mixed public/private answer is rejected.
+
+This is still not an HTTP fetcher. DNS answers can change after preflight.
+A future downloader must pin a vetted address for the connection, retain
+hostname-based TLS verification, re-check every redirect (or disable
+redirects), and enforce strict time, response-size, and content-type limits.
