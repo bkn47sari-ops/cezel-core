@@ -176,3 +176,11 @@ def test_admin_token_can_manage_all_core_memories(client):
         json={"core": "AI-3", "key": "admin", "content": "admin access"},
     )
     assert response.status_code == 200
+
+
+def test_admin_panel_serves_dashboard_shell_without_exposing_api_data(client):
+    response = client.get("/admin")
+    assert response.status_code == 200
+    assert "CEZEL" in response.text
+    assert "Yönetici erişimi" in response.text
+    assert "test-secret-token" not in response.text
