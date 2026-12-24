@@ -141,6 +141,29 @@ def _migration_plan() -> dict[int, tuple[str, ...]]:
             )""",
             "CREATE INDEX IF NOT EXISTS idx_improvement_observations_core ON improvement_observations(core, occurrence_count)",
         ),
+        10: (
+            """CREATE TABLE IF NOT EXISTS research_evidence (
+                evidence_id TEXT PRIMARY KEY,
+                canonical_url TEXT NOT NULL,
+                title TEXT,
+                publisher TEXT,
+                published_at TEXT,
+                content_sha256 TEXT NOT NULL,
+                extracted_text TEXT NOT NULL,
+                created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                UNIQUE(canonical_url, content_sha256)
+            )""",
+            """CREATE TABLE IF NOT EXISTS research_claims (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                evidence_id TEXT NOT NULL REFERENCES research_evidence(evidence_id) ON DELETE CASCADE,
+                claim_key TEXT NOT NULL,
+                value_json TEXT NOT NULL,
+                created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                UNIQUE(evidence_id, claim_key)
+            )""",
+            "CREATE INDEX IF NOT EXISTS idx_research_evidence_url ON research_evidence(canonical_url)",
+            "CREATE INDEX IF NOT EXISTS idx_research_claims_key ON research_claims(claim_key)",
+        ),
     }
 
 
@@ -666,3 +689,131 @@ def record_improvement_observations(core: str, pattern_keys: list[str]) -> dict[
             ).fetchone()
             counts[key] = int(row["occurrence_count"])
     return counts
+
+
+def save_research_evidence(
+    evidence_id: str,
+    canonical_url: str,
+    title: str | None,
+    publisher: str | None,
+    published_at: str | None,
+    content_sha256: str,
+    extracted_text: str,
+    claims: dict[str, Any],
+) -> tuple[dict[str, Any], bool]:
+    """Persist extracted text and structured claims; deduplicate identical URL/content."""
+    with connect() as db:
+        existing = _execute(
+            db,
+            """SELECT evidence_id, canonical_url, title, publisher, published_at,
+                      content_sha256, extracted_text, created_at
+               FROM research_evidence WHERE canonical_url = ? AND content_sha256 = ?""",
+            (canonical_url, content_sha256),
+        ).fetchone()
+        created = existing is None
+        if created:
+            _execute(
+                db,
+                """INSERT INTO research_evidence
+                   (evidence_id, canonical_url, title, publisher, published_at,
+                    content_sha256, extracted_text)
+                   VALUES (?, ?, ?, ?, ?, ?, ?)""",
+                (evidence_id, canonical_url, title, publisher, published_at,
+                 content_sha256, extracted_text),
+            )
+            for key, value in claims.items():
+                _execute(
+                    db,
+                    """INSERT INTO research_claims
+                       (evidence_id, claim_key, value_json) VALUES (?, ?, ?)""",
+                    (evidence_id, str(key).strip().casefold(), json.dumps(value, ensure_ascii=False)),
+                )
+            row = _execute(
+                db,
+                """SELECT evidence_id, canonical_url, title, publisher, published_at,
+                          content_sha256, extracted_text, created_at
+                   FROM research_evidence WHERE evidence_id = ?""",
+                (evidence_id,),
+            ).fetchone()
+        else:
+            row = existing
+    result = dict(row)
+    with connect() as db:
+        claim_rows = _execute(
+            db,
+            "SELECT claim_key, value_json FROM research_claims WHERE evidence_id = ? ORDER BY claim_key",
+            (result["evidence_id"],),
+        ).fetchall()
+    result["claims"] = {
+        item["claim_key"]: json.loads(item["value_json"]) for item in claim_rows
+    }
+    result["duplicate"] = not created
+    return result, created
+
+
+def list_research_evidence(limit: int = 50) -> list[dict[str, Any]]:
+    bounded_limit = max(1, min(limit, 200))
+    with connect() as db:
+        rows = _execute(
+            db,
+            """SELECT evidence_id, canonical_url, title, publisher, published_at,
+                      content_sha256, created_at
+               FROM research_evidence ORDER BY created_at DESC LIMIT ?""",
+            (bounded_limit,),
+        ).fetchall()
+    return [dict(row) for row in rows]
+
+
+def get_research_evidence(evidence_id: str) -> dict[str, Any] | None:
+    with connect() as db:
+        row = _execute(
+            db,
+            """SELECT evidence_id, canonical_url, title, publisher, published_at,
+                      content_sha256, extracted_text, created_at
+               FROM research_evidence WHERE evidence_id = ?""",
+            (evidence_id,),
+        ).fetchone()
+        if row is None:
+            return None
+        claims = _execute(
+            db,
+            "SELECT claim_key, value_json FROM research_claims WHERE evidence_id = ? ORDER BY claim_key",
+            (evidence_id,),
+        ).fetchall()
+    result = dict(row)
+    result["claims"] = {item["claim_key"]: json.loads(item["value_json"]) for item in claims}
+    return result
+
+
+def compare_research_claims(claim_key: str) -> dict[str, Any]:
+    normalized_key = " ".join(claim_key.casefold().split())
+    with connect() as db:
+        rows = _execute(
+            db,
+            """SELECT e.evidence_id, e.canonical_url, e.title, e.publisher,
+                      c.value_json
+               FROM research_claims c
+               JOIN research_evidence e ON e.evidence_id = c.evidence_id
+               WHERE c.claim_key = ? ORDER BY e.created_at ASC""",
+            (normalized_key,),
+        ).fetchall()
+    entries = [
+        {
+            "evidence_id": row["evidence_id"],
+            "url": row["canonical_url"],
+            "title": row["title"],
+            "publisher": row["publisher"],
+            "value": json.loads(row["value_json"]),
+        }
+        for row in rows
+    ]
+    distinct_values = {json.dumps(item["value"], sort_keys=True, ensure_ascii=False) for item in entries}
+    return {
+        "claim_key": normalized_key,
+        "evidence_count": len(entries),
+        "entries": entries,
+        "status": "conflicting_submitted_values" if len(distinct_values) > 1 else (
+            "single_submitted_value" if entries else "no_evidence"
+        ),
+        "verified": False,
+    }
