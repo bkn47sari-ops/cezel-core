@@ -916,6 +916,9 @@ def compare_research_claims(
     comparison["source_independence"] = research_intelligence.analyze_source_independence(
         comparison["entries"]
     )
+    comparison["evidence_quality"] = research_intelligence.assess_claim_evidence_quality(
+        comparison["entries"]
+    )
     return {"comparison": comparison}
 
 
