@@ -529,3 +529,18 @@ and no_recorded_evidence. Related nodes and edge metadata are included within
 the bounded result limit. This is a structural summary of explicitly stored
 `supports` and `contradicts` edges only. It does not create edges, infer
 contradictions from text, perform semantic analysis, or verify factual accuracy.
+
+
+### Knowledge Graph v6: three-core review dispatch
+
+Administrators can create one persistent review request per core for a claim
+with recorded support and contradiction edges using
+`POST /internal/knowledge/nodes/{node_id}/review-requests`.
+The requests are assigned distinct roles: AI-1 reviews logical consistency,
+AI-2 reviews graph structure and traceability, and AI-3 reviews research
+context and source metadata. Each core reads its own pending queue at
+`GET /internal/knowledge/review-inbox/{core}` and acknowledges a request at
+`POST /internal/knowledge/review-inbox/{core}/{request_id}/ack`.
+Requests are idempotent per claim/core. Acknowledgement records receipt only;
+it does not mean a model ran or that a review was completed. This release
+does not invoke inference and does not verify factual accuracy.

@@ -227,6 +227,20 @@ def _migration_plan() -> dict[int, tuple[str, ...]]:
             "CREATE INDEX IF NOT EXISTS idx_knowledge_edges_source ON knowledge_edges(source_node_id)",
             "CREATE INDEX IF NOT EXISTS idx_knowledge_edges_target ON knowledge_edges(target_node_id)",
         ),
+        17: (
+            """CREATE TABLE IF NOT EXISTS knowledge_review_requests (
+                request_id TEXT PRIMARY KEY,
+                node_id TEXT NOT NULL REFERENCES knowledge_nodes(node_id) ON DELETE CASCADE,
+                assigned_core TEXT NOT NULL CHECK (assigned_core IN ('AI-1', 'AI-2', 'AI-3')),
+                review_role TEXT NOT NULL,
+                payload_json TEXT NOT NULL,
+                status TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'acknowledged')),
+                created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                acknowledged_at TEXT,
+                UNIQUE(node_id, assigned_core)
+            )""",
+            "CREATE INDEX IF NOT EXISTS idx_knowledge_review_inbox ON knowledge_review_requests(assigned_core, status, created_at)",
+        ),
     }
 
 
@@ -1127,6 +1141,57 @@ def create_knowledge_edge(edge_id, source_node_id, target_node_id, relation_type
     item["metadata"] = json.loads(item.pop("metadata_json"))
     return item
 
+
+
+
+def create_knowledge_review_request(request_id, node_id, assigned_core, review_role, payload):
+    with connect() as db:
+        cursor = _execute(db, """INSERT INTO knowledge_review_requests
+            (request_id, node_id, assigned_core, review_role, payload_json)
+            VALUES (?, ?, ?, ?, ?) ON CONFLICT(node_id, assigned_core) DO NOTHING""",
+            (request_id, node_id, assigned_core, review_role, json.dumps(payload, ensure_ascii=False)))
+        created = cursor.rowcount > 0
+        row = _execute(db, """SELECT request_id, node_id, assigned_core, review_role,
+            payload_json, status, created_at, acknowledged_at
+            FROM knowledge_review_requests WHERE node_id = ? AND assigned_core = ?""",
+            (node_id, assigned_core)).fetchone()
+    if row is None:
+        return None, False
+    item = dict(row)
+    item["payload"] = json.loads(item.pop("payload_json"))
+    return item, created
+
+
+def list_knowledge_review_requests(assigned_core, limit=100):
+    bounded = max(1, min(int(limit), 200))
+    with connect() as db:
+        rows = _execute(db, """SELECT request_id, node_id, assigned_core, review_role,
+            payload_json, status, created_at, acknowledged_at
+            FROM knowledge_review_requests
+            WHERE assigned_core = ? AND status = 'pending'
+            ORDER BY created_at, request_id LIMIT ?""", (assigned_core, bounded)).fetchall()
+    results = []
+    for row in rows:
+        item = dict(row)
+        item["payload"] = json.loads(item.pop("payload_json"))
+        results.append(item)
+    return results
+
+
+def acknowledge_knowledge_review_request(request_id, assigned_core):
+    with connect() as db:
+        cursor = _execute(db, """UPDATE knowledge_review_requests
+            SET status = 'acknowledged', acknowledged_at = CURRENT_TIMESTAMP
+            WHERE request_id = ? AND assigned_core = ? AND status = 'pending'""",
+            (request_id, assigned_core))
+        if cursor.rowcount == 0:
+            return None
+        row = _execute(db, """SELECT request_id, node_id, assigned_core, review_role,
+            payload_json, status, created_at, acknowledged_at
+            FROM knowledge_review_requests WHERE request_id = ?""", (request_id,)).fetchone()
+    item = dict(row)
+    item["payload"] = json.loads(item.pop("payload_json"))
+    return item
 
 
 def summarize_knowledge_conflicts(node_id, limit=100):

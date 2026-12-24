@@ -1785,6 +1785,87 @@ def knowledge_conflict_summary(node_id: str, limit: int = 100) -> dict[str, obje
     return result
 
 
+@app.post("/internal/knowledge/nodes/{node_id}/review-requests", dependencies=[Depends(require_token)])
+def dispatch_knowledge_reviews(node_id: str) -> dict[str, object]:
+    summary = storage.summarize_knowledge_conflicts(node_id, 100)
+    if summary is None:
+        raise HTTPException(status_code=404, detail="Knowledge node not found")
+    if summary["node"]["node_type"] != "research_claim":
+        raise HTTPException(status_code=422, detail="Review dispatch requires a research_claim node")
+    if summary["status"] != "recorded_conflict":
+        raise HTTPException(status_code=409, detail="No recorded support/contradiction pair is available for review")
+    roles = {
+        "AI-1": "Assess logical consistency, claim scope, unsupported conclusions, and uncertainty.",
+        "AI-2": "Assess graph structure, traceability, identifiers, and protocol integrity.",
+        "AI-3": "Assess source context, apparent source diversity, metadata gaps, and research limitations.",
+    }
+    def compact_edges(edges):
+        return [{
+            "edge_id": edge["edge_id"],
+            "relation_type": edge["relation_type"],
+            "related_node": {"node_id": edge["related_node"]["node_id"],
+                             "node_type": edge["related_node"]["node_type"],
+                             "label": edge["related_node"]["label"]},
+        } for edge in edges[:5]]
+    created, requests = 0, []
+    for core, role in roles.items():
+        payload = {
+            "message_type": "knowledge_conflict_review_request",
+            "protocol_version": 1,
+            "node": {"node_id": summary["node"]["node_id"],
+                     "label": summary["node"]["label"],
+                     "external_ref": summary["node"]["external_ref"]},
+            "recorded_relations": {
+                "status": summary["status"],
+                "support_count": summary["support_count"],
+                "contradiction_count": summary["contradiction_count"],
+                "supporting_edges": compact_edges(summary["supporting_edges"]),
+                "contradicting_edges": compact_edges(summary["contradicting_edges"]),
+            },
+            "assigned_review_role": role,
+            "review_contract": {
+                "independent_review_required": True,
+                "do_not_assume_any_edge_is_factually_correct": True,
+                "report_missing_context_and_uncertainty": True,
+                "factual_accuracy_verified": False,
+            },
+        }
+        request_id = str(uuid.uuid5(uuid.NAMESPACE_URL, f"cezel-knowledge-review:{node_id}:{core}"))
+        item, was_created = storage.create_knowledge_review_request(
+            request_id, node_id, core, role, payload)
+        if item is None:
+            raise HTTPException(status_code=409, detail="Could not persist a review request")
+        created += int(was_created)
+        requests.append(item)
+    storage.record_audit_event("knowledge.review_requests_dispatched", "admin", "all_cores", node_id)
+    return {"node_id": node_id, "requests": requests, "request_count": len(requests),
+            "created_count": created, "idempotent": created == 0,
+            "delivery": "pending_core_acknowledgement", "execution": "not_started",
+            "model_called": False, "factual_accuracy_verified": False}
+
+
+@app.get("/internal/knowledge/review-inbox/{core}")
+def knowledge_review_inbox(core: Core, limit: int = 100,
+                           authorization: str | None = Header(default=None)) -> dict[str, object]:
+    require_core_token(core, authorization)
+    if limit < 1 or limit > 200:
+        raise HTTPException(status_code=422, detail="Limit must be between 1 and 200")
+    requests = storage.list_knowledge_review_requests(core, limit)
+    return {"core": core, "requests": requests, "count": len(requests)}
+
+
+@app.post("/internal/knowledge/review-inbox/{core}/{request_id}/ack")
+def acknowledge_knowledge_review(core: Core, request_id: str,
+                                 authorization: str | None = Header(default=None)) -> dict[str, object]:
+    require_core_token(core, authorization)
+    item = storage.acknowledge_knowledge_review_request(request_id, core)
+    if item is None:
+        raise HTTPException(status_code=404, detail="Pending review request not found for this core")
+    storage.record_audit_event("knowledge.review_request_acknowledged",
+                               _core_actor_scope(core, authorization), core, request_id)
+    return {"request": item, "acknowledged": True, "execution": "not_started"}
+
+
 @app.get("/internal/knowledge/nodes/{node_id}/traverse", dependencies=[Depends(require_token)])
 def traverse_knowledge(node_id: str, depth: int = 2, max_nodes: int = 100) -> dict[str, object]:
     if depth < 1 or depth > 5:

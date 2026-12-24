@@ -2401,6 +2401,51 @@ def test_knowledge_graph_conflict_summary_limits_and_node_type(client):
     assert client.get("/internal/knowledge/nodes/missing/conflict-summary",
                       headers=auth()).status_code == 404
 
+
+def test_knowledge_conflict_review_dispatch_and_core_inboxes(client, monkeypatch):
+    monkeypatch.setenv("CEZEL_AI_1_TOKEN", "ai-one-review")
+    monkeypatch.setenv("CEZEL_AI_2_TOKEN", "ai-two-review")
+    monkeypatch.setenv("CEZEL_AI_3_TOKEN", "ai-three-review")
+    claim = client.post("/internal/knowledge/nodes", headers=auth(), json={
+        "node_type": "research_claim", "label": "Reviewable claim", "external_ref": "reviewable-claim"
+    }).json()["node"]["node_id"]
+    sources = []
+    for ref in ("review-source-a", "review-source-b"):
+        sources.append(client.post("/internal/knowledge/nodes", headers=auth(), json={
+            "node_type": "evidence", "label": ref, "external_ref": ref
+        }).json()["node"]["node_id"])
+    for source, relation in zip(sources, ("supports", "contradicts")):
+        assert client.post("/internal/knowledge/edges", headers=auth(), json={
+            "source_node_id": source, "target_node_id": claim, "relation_type": relation
+        }).status_code == 200
+    dispatched = client.post(f"/internal/knowledge/nodes/{claim}/review-requests", headers=auth())
+    assert dispatched.status_code == 200
+    body = dispatched.json()
+    assert body["request_count"] == 3 and body["created_count"] == 3
+    assert body["model_called"] is False
+    assert {r["assigned_core"] for r in body["requests"]} == {"AI-1", "AI-2", "AI-3"}
+    repeated = client.post(f"/internal/knowledge/nodes/{claim}/review-requests", headers=auth())
+    assert repeated.status_code == 200 and repeated.json()["created_count"] == 0
+    assert client.get("/internal/knowledge/review-inbox/AI-1").status_code == 401
+    inbox = client.get("/internal/knowledge/review-inbox/AI-1",
+                       headers={"Authorization": "Bearer ai-one-review"})
+    assert inbox.status_code == 200 and inbox.json()["count"] == 1
+    request_id = inbox.json()["requests"][0]["request_id"]
+    ack = client.post(f"/internal/knowledge/review-inbox/AI-1/{request_id}/ack",
+                      headers={"Authorization": "Bearer ai-one-review"})
+    assert ack.status_code == 200 and ack.json()["acknowledged"] is True
+    empty = client.get("/internal/knowledge/review-inbox/AI-1",
+                       headers={"Authorization": "Bearer ai-one-review"})
+    assert empty.json()["count"] == 0
+
+
+def test_knowledge_conflict_review_dispatch_requires_recorded_conflict(client):
+    claim = client.post("/internal/knowledge/nodes", headers=auth(), json={
+        "node_type": "research_claim", "label": "No conflict", "external_ref": "no-conflict-claim"
+    }).json()["node"]["node_id"]
+    assert client.post(f"/internal/knowledge/nodes/{claim}/review-requests",
+                       headers=auth()).status_code == 409
+
 def test_knowledge_graph_path_unreachable_and_validation(client):
     first = client.post("/internal/knowledge/nodes", headers=auth(),
                         json={"node_type": "decision", "label": "isolated A", "external_ref": "isolated-a"})
