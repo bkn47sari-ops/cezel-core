@@ -59,3 +59,10 @@ A successful claim changes status to `worker_claimed`, but it does not execute t
 ## Cooperative task cancellation
 
 An administrator can cancel planned or queued tasks immediately. For a task already leased to a worker, the API sets cancel_requested rather than forcibly changing its status. The worker sees this flag in its next heartbeat response and should stop safely, then acknowledge through POST /internal/worker/{task_id}/cancelled. Only the current lease owner can acknowledge, and only while its lease remains active. Migration 6 adds the cancellation flag. This is cooperative cancellation; a worker that is offline or ignores heartbeats cannot be forcibly interrupted by the API.
+
+
+## Cooperative worker runner v1
+
+A pluggable polling runner is available at `python -m worker.runner`. It loads `CEZEL_WORKER_EXECUTOR` in `module:function` format before it claims any task. The callable receives `(task, cancel_event)` and must return a JSON-serializable dictionary. It must periodically inspect `cancel_event.is_set()` and stop safely when cancellation or lease-heartbeat failure is signaled. The runner renews the lease every configured heartbeat interval (default 30 seconds; the API lease is 120 seconds), acknowledges cooperative cancellation, and reports completion or failure through the worker API.
+
+Required runtime settings are `CEZEL_API_BASE_URL`, `CEZEL_WORKER_ID`, `CEZEL_WORKER_TOKEN`, and `CEZEL_WORKER_EXECUTOR`. Optional settings are `CEZEL_WORKER_POLL_SECONDS`, `CEZEL_WORKER_HEARTBEAT_SECONDS`, and `CEZEL_WORKER_ONCE`. The executor is intentionally not bundled: this runner is infrastructure, not an AI model. Do not point it at unreviewed code. Use a dedicated worker token and a trusted executor package. A lease heartbeat failure signals the executor to stop and the runner refuses to submit a result.
