@@ -814,3 +814,76 @@ def test_admin_can_cancel_claimed_task_only_by_request_not_force(client):
     assert response.status_code == 200
     assert response.json()["task"]["status"] == "worker_claimed"
     assert response.json()["task"]["cancel_requested"] is True
+
+
+def test_sequential_orchestrator_blocks_queue_until_parent_completes(client):
+    plan = client.post(
+        "/internal/orchestrator/plan",
+        headers=auth(),
+        json={
+            "mode": "sequential_review",
+            "objective": "Validate the next CEZEL engineering workflow",
+        },
+    ).json()
+    first, second, third = plan["tasks"]
+
+    blocked = client.post(f"/internal/tasks/{second['task_id']}/queue", headers=auth())
+    assert blocked.status_code == 409
+    assert "dependencies are not completed" in blocked.json()["detail"]
+
+    assert client.post(f"/internal/tasks/{first['task_id']}/queue", headers=auth()).status_code == 200
+    claimed = client.post(
+        "/internal/worker/claim",
+        headers=worker_auth(),
+        json={"worker_id": "dependency-worker"},
+    )
+    assert claimed.status_code == 200
+    assert claimed.json()["task"]["task_id"] == first["task_id"]
+
+    completed = client.post(
+        f"/internal/worker/{first['task_id']}/complete",
+        headers=worker_auth(),
+        json={"worker_id": "dependency-worker", "result": {"approved": True}},
+    )
+    assert completed.status_code == 200
+
+    queued = client.post(f"/internal/tasks/{second['task_id']}/queue", headers=auth())
+    assert queued.status_code == 200
+    assert queued.json()["task"]["status"] == "queued_waiting_for_worker"
+
+    still_blocked = client.post(f"/internal/tasks/{third['task_id']}/queue", headers=auth())
+    assert still_blocked.status_code == 409
+
+
+def test_worker_claim_skips_queued_task_with_unfinished_dependency(client):
+    plan = client.post(
+        "/internal/orchestrator/plan",
+        headers=auth(),
+        json={
+            "mode": "analysis_then_engineering",
+            "objective": "Check worker-side dependency enforcement",
+        },
+    ).json()
+    first, second = plan["tasks"]
+
+    # Simulate an internal or accidental queue bypass. The worker must still refuse it.
+    assert storage.transition_task(
+        second["task_id"], ["planned_not_dispatched"], "queued_waiting_for_worker"
+    ) is not None
+
+    idle = client.post(
+        "/internal/worker/claim",
+        headers=worker_auth(),
+        json={"worker_id": "dependency-guard"},
+    )
+    assert idle.status_code == 200
+    assert idle.json()["task"] is None
+
+    assert client.post(f"/internal/tasks/{first['task_id']}/queue", headers=auth()).status_code == 200
+    claimed = client.post(
+        "/internal/worker/claim",
+        headers=worker_auth(),
+        json={"worker_id": "dependency-guard"},
+    )
+    assert claimed.status_code == 200
+    assert claimed.json()["task"]["task_id"] == first["task_id"]
