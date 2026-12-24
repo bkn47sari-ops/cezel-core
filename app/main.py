@@ -9,7 +9,7 @@ from fastapi import Depends, FastAPI, Header, HTTPException
 from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field
 
-from app import aggregation, inference, intelligence, orchestrator, storage, validation
+from app import aggregation, inference, intelligence, orchestrator, self_evaluation, storage, validation
 
 Core = Literal["AI-1", "AI-2", "AI-3"]
 
@@ -183,6 +183,26 @@ def validate_core_output(
         _core_actor_scope(core, authorization),
         core,
         report["status"],
+    )
+    return report
+
+
+@app.post("/internal/self-evaluation/{core}/result")
+def self_evaluate_core_output(
+    core: Core,
+    result: dict[str, object],
+    authorization: str | None = Header(default=None),
+) -> dict[str, object]:
+    require_core_token(core, authorization)
+    try:
+        report = self_evaluation.evaluate_core_result(core, result)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc))
+    storage.record_audit_event(
+        "core.result_self_evaluated",
+        _core_actor_scope(core, authorization),
+        core,
+        str(report["score"]),
     )
     return report
 
