@@ -12,6 +12,22 @@ permissions:
 jobs:
   test:
     runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: cezel
+          POSTGRES_PASSWORD: cezel-test-password
+          POSTGRES_DB: cezel_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U cezel -d cezel_test"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+    env:
+      CEZEL_DATABASE_URL: postgresql://cezel:cezel-test-password@localhost:5432/cezel_test
     steps:
       - name: Check out main branch
         uses: actions/checkout@v4
