@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from collections import defaultdict
+import json
 from urllib.parse import urlsplit
 
 
@@ -16,7 +17,7 @@ def analyze_source_independence(entries: list[dict[str, object]]) -> dict[str, o
             host = ""
         if not host:
             continue
-        value_key = repr(entry.get("value"))
+        value_key = json.dumps(entry.get("value"), sort_keys=True, ensure_ascii=False, default=str)
         hosts_by_value[value_key].add(host)
         host_counts[host] += 1
 
