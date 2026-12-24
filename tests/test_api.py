@@ -1140,3 +1140,49 @@ def test_core_validation_endpoint_requires_core_token_and_returns_report(client,
     assert rejected.status_code == 200
     assert rejected.json()["status"] == "rejected"
     assert rejected.json()["errors"]
+
+
+
+def test_self_evaluation_endpoint_is_core_authenticated_and_audited(client, monkeypatch):
+    monkeypatch.setenv("CEZEL_AI_1_TOKEN", "ai-one-secret")
+    payload = {
+        "summary": "Reviewed calculation",
+        "assumptions": ["SI units"],
+        "reasoning_steps": ["Convert units", "Apply formula"],
+        "claims": {"answer": 42},
+        "open_questions": ["Confirm tolerance"],
+    }
+    denied = client.post("/internal/self-evaluation/AI-1/result", json=payload)
+    assert denied.status_code == 401
+
+    response = client.post(
+        "/internal/self-evaluation/AI-1/result",
+        headers={"Authorization": "Bearer ai-one-secret"},
+        json=payload,
+    )
+    assert response.status_code == 200
+    report = response.json()
+    assert report["score"] == 100
+    assert report["maximum_score"] == 100
+    assert report["rating"] == "meets_structural_checks"
+    assert all(item["passed"] for item in report["dimensions"])
+    assert any(event["event_type"] == "core.result_self_evaluated" for event in client.get("/internal/audit", headers=auth()).json()["events"])
+
+
+def test_self_evaluation_never_claims_factual_accuracy(client):
+    payload = {
+        "summary": "Claim with no proof",
+        "assumptions": ["Assumed input"],
+        "reasoning_steps": ["Step"],
+        "claims": {"answer": "definitely true"},
+        "open_questions": ["Verify source"],
+    }
+    response = client.post(
+        "/internal/self-evaluation/AI-1/result",
+        headers=auth(),
+        json=payload,
+    )
+    assert response.status_code == 200
+    body = response.json()
+    assert body["score"] == 100
+    assert any("does not measure" in item for item in body["limitations"])
