@@ -10,6 +10,7 @@ import http.client
 import ipaddress
 import socket
 import ssl
+import time
 from urllib.parse import urlsplit
 
 from app.research_access import assess_source_url
@@ -17,6 +18,7 @@ from app.research_access import assess_source_url
 MAX_RESPONSE_BYTES = 1_000_000
 CONNECT_TIMEOUT_SECONDS = 5
 READ_TIMEOUT_SECONDS = 5
+TOTAL_READ_TIMEOUT_SECONDS = 15
 
 
 class ResearchFetchError(ValueError):
@@ -86,9 +88,26 @@ def _request_pinned(
                 if str(exc) == "response_too_large":
                     raise
                 raise ResearchFetchError("invalid_content_length") from exc
-        body = response.read(max_bytes + 1)
-        if len(body) > max_bytes:
+        content_encoding = headers.get("content-encoding", "identity").casefold()
+        if content_encoding not in {"", "identity"}:
+            raise ResearchFetchError("compressed_response_blocked")
+
+        deadline = time.monotonic() + TOTAL_READ_TIMEOUT_SECONDS
+        chunks: list[bytes] = []
+        total = 0
+        while total <= max_bytes:
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                raise ResearchFetchError("response_read_timeout")
+            connection.sock.settimeout(min(READ_TIMEOUT_SECONDS, remaining))
+            chunk = response.read(min(65536, max_bytes + 1 - total))
+            if not chunk:
+                break
+            chunks.append(chunk)
+            total += len(chunk)
+        if total > max_bytes:
             raise ResearchFetchError("response_too_large")
+        body = b"".join(chunks)
         return response.status, headers, body
     finally:
         connection.close()
