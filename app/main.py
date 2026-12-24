@@ -198,11 +198,7 @@ def orchestrator_plan(request: OrchestratorPlanRequest) -> dict[str, object]:
 
 @app.get("/internal/orchestrator/plans/{plan_id}/result", dependencies=[Depends(require_token)])
 def orchestrator_plan_result(plan_id: str) -> dict[str, object]:
-    tasks = [
-        task
-        for task in storage.list_tasks(limit=500)
-        if f"orchestrator_plan_id={plan_id}" in task["constraints"]
-    ]
+    tasks = storage.list_tasks_for_plan(plan_id)
     if not tasks:
         raise HTTPException(status_code=404, detail="Orchestrator plan not found")
     return aggregation.aggregate_plan(plan_id, tasks)
