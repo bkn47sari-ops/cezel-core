@@ -115,6 +115,17 @@ def _migration_plan() -> dict[int, tuple[str, ...]]:
             )""",
             "CREATE INDEX IF NOT EXISTS idx_task_dependencies_parent ON task_dependencies(depends_on_task_id)",
         ),
+        9: (
+            """CREATE TABLE IF NOT EXISTS improvement_observations (
+                core TEXT NOT NULL,
+                pattern_key TEXT NOT NULL,
+                occurrence_count INTEGER NOT NULL DEFAULT 0,
+                first_seen TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                last_seen TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                PRIMARY KEY (core, pattern_key)
+            )""",
+            "CREATE INDEX IF NOT EXISTS idx_improvement_observations_core ON improvement_observations(core, occurrence_count)",
+        ),
         8: (
             """CREATE TABLE IF NOT EXISTS core_messages (
                 message_id TEXT PRIMARY KEY,
@@ -628,3 +639,30 @@ def claim_next_task(worker_id: str, lease_seconds: int = 120) -> dict[str, Any] 
             (candidate["task_id"],),
         ).fetchone()
     return _task_dict(row)
+
+
+
+def record_improvement_observations(core: str, pattern_keys: list[str]) -> dict[str, int]:
+    """Increment bounded, non-content pattern counters and return current counts."""
+    counts: dict[str, int] = {}
+    with connect() as db:
+        for key in sorted(set(pattern_keys)):
+            if not key or len(key) > 80:
+                continue
+            _execute(
+                db,
+                """INSERT INTO improvement_observations
+                   (core, pattern_key, occurrence_count)
+                   VALUES (?, ?, 1)
+                   ON CONFLICT(core, pattern_key) DO UPDATE SET
+                   occurrence_count = improvement_observations.occurrence_count + 1,
+                   last_seen = CURRENT_TIMESTAMP""",
+                (core, key),
+            )
+            row = _execute(
+                db,
+                "SELECT occurrence_count FROM improvement_observations WHERE core = ? AND pattern_key = ?",
+                (core, key),
+            ).fetchone()
+            counts[key] = int(row["occurrence_count"])
+    return counts
