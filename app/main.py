@@ -9,7 +9,7 @@ from fastapi import Depends, FastAPI, Header, HTTPException
 from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field
 
-from app import adaptive_improvement, aggregation, inference, intelligence, orchestrator, self_evaluation, storage, validation
+from app import adaptive_improvement, aggregation, inference, intelligence, orchestrator, research, self_evaluation, storage, validation
 
 Core = Literal["AI-1", "AI-2", "AI-3"]
 
@@ -50,6 +50,20 @@ class IntelligenceBlueprintRequest(BaseModel):
     mode: Literal["parallel_review", "sequential_review", "analysis_then_engineering"]
     objective: str = Field(min_length=5, max_length=4000)
     constraints: list[str] = Field(default_factory=list, max_length=20)
+
+
+class ResearchSource(BaseModel):
+    title: str = Field(default="", max_length=300)
+    url: str = Field(min_length=1, max_length=2048)
+    publisher: str = Field(default="", max_length=200)
+    published_at: str | None = Field(default=None, max_length=80)
+    excerpt: str = Field(default="", max_length=4000)
+    claims: dict[str, object] = Field(default_factory=dict)
+
+
+class ResearchRequest(BaseModel):
+    objective: str = Field(min_length=5, max_length=4000)
+    sources: list[ResearchSource] = Field(default_factory=list, max_length=30)
 
 class WorkerClaimRequest(BaseModel):
     worker_id: str = Field(min_length=3, max_length=80, pattern=r"^[a-zA-Z0-9._-]+$")
@@ -574,6 +588,25 @@ def review_evolution_proposal(proposal_id: int, request: ProposalReview) -> dict
     storage.record_audit_event("proposal.review", "admin", proposal["core"], str(proposal_id))
     return {"proposal": proposal, "message": "Review recorded. Approval does not execute or deploy code."}
 
+
+
+@app.post("/internal/research/analyze")
+def analyze_research_sources(
+    request: ResearchRequest,
+    authorization: str | None = Header(default=None),
+) -> dict[str, object]:
+    require_core_token("AI-3", authorization)
+    report = research.analyze_research(
+        request.objective,
+        [source.model_dump() for source in request.sources],
+    )
+    storage.record_audit_event(
+        "research.evidence_map_created",
+        _core_actor_scope("AI-3", authorization),
+        "AI-3",
+        f"source_count:{len(request.sources)}",
+    )
+    return {"report": report, "execution": "metadata_analysis_only"}
 
 
 @app.get("/internal/audit", dependencies=[Depends(require_token)])
