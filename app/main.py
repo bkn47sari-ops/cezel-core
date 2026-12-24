@@ -1660,10 +1660,8 @@ def add_knowledge_edge(request: KnowledgeEdgeRequest) -> dict[str, object]:
     try:
         edge = storage.create_knowledge_edge(str(uuid.uuid4()), request.source_node_id,
             request.target_node_id, request.relation_type, request.metadata)
-    except Exception as exc:
-        if "FOREIGN KEY" in str(exc).upper():
-            raise HTTPException(status_code=404, detail="Source or target node was not found")
-        raise
+    except LookupError:
+        raise HTTPException(status_code=404, detail="Source or target node was not found")
     if edge is None:
         raise HTTPException(status_code=409, detail="This edge already exists")
     storage.record_audit_event("knowledge.edge_created", "admin", request.relation_type, edge["edge_id"])

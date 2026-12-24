@@ -1108,6 +1108,13 @@ def create_knowledge_node(node_id, node_type, label, external_ref, metadata):
 
 def create_knowledge_edge(edge_id, source_node_id, target_node_id, relation_type, metadata):
     with connect() as db:
+        found = _execute(
+            db,
+            "SELECT COUNT(*) AS total FROM knowledge_nodes WHERE node_id IN (?, ?)",
+            (source_node_id, target_node_id),
+        ).fetchone()["total"]
+        if found != 2:
+            raise LookupError("Source or target knowledge node does not exist")
         cursor = _execute(db, """INSERT INTO knowledge_edges
             (edge_id, source_node_id, target_node_id, relation_type, metadata_json)
             VALUES (?, ?, ?, ?, ?) ON CONFLICT DO NOTHING""",
