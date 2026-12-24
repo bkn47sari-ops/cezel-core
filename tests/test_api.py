@@ -2783,3 +2783,35 @@ def test_knowledge_review_integrity_chain_validates_parameters(client):
     url = f"/internal/knowledge/nodes/{claim}/review-synthesis/integrity-chain"
     assert client.get(url, headers=auth(), params={"limit": 101}).status_code == 422
     assert client.get(url, headers=auth(), params={"expected_root": "not-a-hash"}).status_code == 422
+
+
+
+def test_knowledge_review_integrity_report_exports_verifiable_snapshot(client):
+    claim = client.post("/internal/knowledge/nodes", headers=auth(), json={
+        "node_type": "research_claim", "label": "Export claim", "external_ref": "export-claim"
+    }).json()["node"]["node_id"]
+    result = {
+        "node_id": claim, "status": "awaiting_reviews", "review_count": 1,
+        "core_coverage": ["AI-1"], "missing_cores": ["AI-2", "AI-3"],
+        "all_cores_submitted": False, "agreements": [{"text": "A", "count": 1}],
+        "disagreements": [], "missing_context": [], "caveats": [],
+        "average_confidence": 0.5, "semantic_consensus_assessed": False,
+        "factual_accuracy_verified": False,
+    }
+    snapshot_id = str(uuid.uuid5(
+        uuid.NAMESPACE_URL, f"cezel-review-snapshot:{claim}:export-source"
+    ))
+    storage.save_knowledge_review_synthesis(
+        snapshot_id, claim, "export-source", result
+    )
+    url = f"/internal/knowledge/nodes/{claim}/review-synthesis/integrity-report"
+    response = client.get(url, headers=auth())
+    assert response.status_code == 200
+    report = response.json()
+    assert report["report_schema"] == "cezel.knowledge_review_integrity_report.v1"
+    assert report["count"] == 1
+    assert report["integrity_verified"] is True
+    assert report["records"][0]["result"] == result
+    assert len(report["report_fingerprint"]) == 64
+    assert client.get(url, headers=auth(), params={"expected_root": report["chain_root"]}).json()["checkpoint_matches"] is True
+    assert client.get(url, headers=auth(), params={"limit": 101}).status_code == 422

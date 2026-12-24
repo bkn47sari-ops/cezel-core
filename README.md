@@ -258,3 +258,21 @@ an independent checkpoint. Supplying it later as `expected_root` reports whether
 the current requested window still matches the checkpoint. The endpoint covers at
 most the requested latest 100 snapshots; it is not an external signing service,
 and factual accuracy is not assessed.
+
+
+
+## Knowledge Review Integrity Report v1
+
+Administrators can export a portable JSON integrity report through
+`GET /internal/knowledge/nodes/{node_id}/review-synthesis/integrity-report?limit=100`.
+The export includes each snapshot result, its stored and recomputed SHA-256
+fingerprints, UUIDv5 identity check, previous-chain link, chain hash, chain root,
+and a fingerprint of the report itself. The optional `expected_root` parameter
+compares the exported window with a checkpoint saved outside CEZEL.
+
+An independent verifier can recompute the result fingerprints, snapshot IDs,
+chain hashes, chain root, and report fingerprint using the algorithm description
+inside the export. The report is not digitally signed, and an external checkpoint
+is still required to detect replacement of the entire report. Hash integrity does
+not establish factual accuracy or source credibility. The endpoint is admin-only
+and includes the complete snapshot result content.

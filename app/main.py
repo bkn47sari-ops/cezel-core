@@ -12,7 +12,7 @@ from fastapi import Depends, FastAPI, Header, HTTPException
 from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field
 
-from app import consensus, adaptive_improvement, aggregation, inference, intelligence, knowledge_integrity_chain, orchestrator, research, research_access, research_contextual, research_dns, research_fetch, research_reader, research_intelligence, research_technical_review, self_evaluation, storage, validation
+from app import consensus, adaptive_improvement, aggregation, inference, intelligence, knowledge_integrity_chain, orchestrator, research, research_access, research_contextual, research_dns, research_fetch, research_reader, research_intelligence, research_technical_review, self_evaluation, storage, validation, knowledge_integrity_report
 
 Core = Literal["AI-1", "AI-2", "AI-3"]
 KnowledgeNodeType = Literal["core", "decision", "research_claim", "evidence", "task", "consensus_evaluation"]
@@ -1978,7 +1978,124 @@ def get_knowledge_review_integrity_chain(
     return chain
 
 
+@app.get("/internal/knowledge/nodes/{node_id}/review-synthesis/integrity-report", dependencies=[Depends(require_token)])
+def export_knowledge_review_integrity_report(
+    node_id: str,
+    limit: int = 100,
+    expected_root: str | None = None,
+) -> dict[str, object]:
+    summary = storage.summarize_knowledge_conflicts(node_id, 100)
+    if summary is None:
+        raise HTTPException(status_code=404, detail="Knowledge node not found")
+    if summary["node"]["node_type"] != "research_claim":
+        raise HTTPException(status_code=422, detail="Integrity reports require a research_claim node")
+    if limit < 1 or limit > 100:
+        raise HTTPException(status_code=422, detail="Limit must be between 1 and 100")
+    if expected_root is not None and (
+        len(expected_root) != 64
+        or any(character not in "0123456789abcdef" for character in expected_root.lower())
+    ):
+        raise HTTPException(status_code=422, detail="Expected root must be a 64-character SHA-256 hex digest")
+    snapshots = storage.list_knowledge_review_syntheses(node_id, limit)
+    return knowledge_integrity_report.build_integrity_report(snapshots, expected_root)
+
+
 @app.get("/internal/knowledge/nodes/{node_id}/review-synthesis/trend", dependencies=[Depends(require_token)])
+def get_knowledge_review_synthesis_trend(node_id: str, limit: int = 100) -> dict[str, object]:
+    summary = storage.summarize_knowledge_conflicts(node_id, 100)
+    if summary is None:
+        raise HTTPException(status_code=404, detail="Knowledge node not found")
+    if summary["node"]["node_type"] != "research_claim":
+        raise HTTPException(status_code=422, detail="Review trend requires a research_claim node")
+    if limit < 2 or limit > 100:
+        raise HTTPException(status_code=422, detail="Limit must be between 2 and 100")
+    snapshots = storage.list_knowledge_review_syntheses(node_id, limit)
+    from app.knowledge_snapshot_trend import build_snapshot_trend
+    trend = build_snapshot_trend(snapshots)
+    return {"node_id": node_id, **trend}
+
+
+@app.get("/internal/knowledge/nodes/{node_id}/review-synthesis/compare", dependencies=[Depends(require_token)])
+def compare_knowledge_review_synthesis_snapshots(
+    node_id: str, before_snapshot_id: str, after_snapshot_id: str
+) -> dict[str, object]:
+    summary = storage.summarize_knowledge_conflicts(node_id, 100)
+    if summary is None:
+        raise HTTPException(status_code=404, detail="Knowledge node not found")
+    if summary["node"]["node_type"] != "research_claim":
+        raise HTTPException(status_code=422, detail="Snapshot comparison requires a research_claim node")
+    if not before_snapshot_id or len(before_snapshot_id) > 100 or not after_snapshot_id or len(after_snapshot_id) > 100:
+        raise HTTPException(status_code=422, detail="Snapshot IDs must be 1–100 characters")
+    snapshots = storage.list_knowledge_review_syntheses(node_id, 100)
+    indexed = {item["snapshot_id"]: item for item in snapshots}
+    before = indexed.get(before_snapshot_id)
+    after = indexed.get(after_snapshot_id)
+    if before is None or after is None:
+        raise HTTPException(status_code=404, detail="One or both snapshots were not found for this claim")
+    from app.knowledge_snapshot_diff import compare_snapshots
+    return compare_snapshots(before, after)
+
+
+@app.get("/internal/knowledge/nodes/{node_id}/review-synthesis/history", dependencies=[Depends(require_token)])
+def get_knowledge_review_synthesis_history(node_id: str, limit: int = 50) -> dict[str, object]:
+    summary = storage.summarize_knowledge_conflicts(node_id, 100)
+    if summary is None:
+        raise HTTPException(status_code=404, detail="Knowledge node not found")
+    if summary["node"]["node_type"] != "research_claim":
+        raise HTTPException(status_code=422, detail="Review history requires a research_claim node")
+    if limit < 1 or limit > 100:
+        raise HTTPException(status_code=422, detail="Limit must be between 1 and 100")
+    snapshots = storage.list_knowledge_review_syntheses(node_id, limit)
+    return {"node_id": node_id, "snapshots": snapshots, "count": len(snapshots)}
+
+
+@app.get("/internal/knowledge/nodes/{node_id}/review-synthesis", dependencies=[Depends(require_token)])
+def synthesize_knowledge_reviews(node_id: str) -> dict[str, object]:
+    summary = storage.summarize_knowledge_conflicts(node_id, 100)
+    if summary is None:
+        raise HTTPException(status_code=404, detail="Knowledge node not found")
+    if summary["node"]["node_type"] != "research_claim":
+        raise HTTPException(status_code=422, detail="Review synthesis requires a research_claim node")
+    results = storage.list_knowledge_review_results(node_id)
+    from app.knowledge_synthesis import synthesize_reviews
+    return synthesize_reviews(node_id, results)
+
+
+@app.get("/internal/knowledge/nodes/{node_id}/review-results", dependencies=[Depends(require_token)])
+def get_knowledge_review_results(node_id: str) -> dict[str, object]:
+    summary = storage.summarize_knowledge_conflicts(node_id, 100)
+    if summary is None:
+        raise HTTPException(status_code=404, detail="Knowledge node not found")
+    if summary["node"]["node_type"] != "research_claim":
+        raise HTTPException(status_code=422, detail="Review results require a research_claim node")
+    results = storage.list_knowledge_review_results(node_id)
+    return {"node_id": node_id, "results": results, "result_count": len(results),
+            "all_cores_submitted": len(results) == 3, "factual_accuracy_verified": False}
+
+
+@app.get("/internal/knowledge/nodes/{node_id}/traverse", dependencies=[Depends(require_token)])
+def traverse_knowledge(node_id: str, depth: int = 2, max_nodes: int = 100) -> dict[str, object]:
+    if depth < 1 or depth > 5:
+        raise HTTPException(status_code=422, detail="Depth must be between 1 and 5")
+    if max_nodes < 1 or max_nodes > 200:
+        raise HTTPException(status_code=422, detail="max_nodes must be between 1 and 200")
+    result = storage.traverse_knowledge_graph(node_id, depth, max_nodes)
+    if result is None:
+        raise HTTPException(status_code=404, detail="Knowledge node not found")
+    return result
+
+
+@app.get("/internal/knowledge/path", dependencies=[Depends(require_token)])
+def knowledge_path(start_node_id: str, target_node_id: str, max_depth: int = 5) -> dict[str, object]:
+    if not start_node_id or len(start_node_id) > 100 or not target_node_id or len(target_node_id) > 100:
+        raise HTTPException(status_code=422, detail="Node IDs must be 1–100 characters")
+    if max_depth < 1 or max_depth > 10:
+        raise HTTPException(status_code=422, detail="max_depth must be between 1 and 10")
+    result = storage.find_knowledge_path(start_node_id, target_node_id, max_depth)
+    if result is None:
+        raise HTTPException(status_code=404, detail="Start or target knowledge node not found")
+    return result
+
 def get_knowledge_review_synthesis_trend(node_id: str, limit: int = 100) -> dict[str, object]:
     summary = storage.summarize_knowledge_conflicts(node_id, 100)
     if summary is None:
