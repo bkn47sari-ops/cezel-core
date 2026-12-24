@@ -11,13 +11,13 @@ CEZEL AI Evolution: the private-first API foundation for the CEZEL AI ecosystem.
 - Separate memory namespaces for AI-1, AI-2, and AI-3.
 - Human-reviewed evolution proposals. Approval records a decision; it does not execute or deploy code.
 - Administrator-only audit endpoint with metadata-only records for memory and proposal changes.
-- Persistent task registry and authenticated orchestrator: `POST /internal/orchestrator/plan` creates parallel or sequential task plans across AI-1/AI-2/AI-3; tasks are saved with dependency references but remain unqueued. The existing task endpoints support later manual queueing and worker lifecycle management.
+- Persistent task registry and authenticated orchestrator: `POST /internal/orchestrator/plan` creates parallel or sequential task plans across AI-1/AI-2/AI-3; tasks are saved with normalized dependency records and remain unqueued. Queue requests are rejected until all predecessors are completed, and worker claims independently enforce the same rule.
 - Pluggable inference boundary: `CEZEL_INFERENCE_BACKEND=package.module:function` loads an explicitly installed backend; responses are schema-checked. No model or provider is bundled.
 - Pluggable cooperative worker runner (`python -m worker.runner`) loads an explicitly configured executor before claiming tasks; no model or default executor is bundled.
 
 ## Core operating protocol
 
-The intended responsibilities, task/result contract, delegation boundaries, and human-approval rules are documented in [CEZEL Core Protocol v1](docs/CORE_PROTOCOL.md). The orchestrator now creates auditable task plans, but it does not yet enforce dependencies during dispatch or run multiple model agents.
+The intended responsibilities, task/result contract, delegation boundaries, and human-approval rules are documented in [CEZEL Core Protocol v1](docs/CORE_PROTOCOL.md). The orchestrator creates auditable plans and enforces predecessor completion both when queueing and when workers claim tasks. It still does not run multiple model agents.
 
 ## Local development
 
