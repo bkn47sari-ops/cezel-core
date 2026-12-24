@@ -1933,3 +1933,53 @@ def test_ai2_technical_review_requires_ai2_auth(client):
         "/internal/research/claims/capacity/technical-review", json={"report": {}}
     )
     assert response.status_code in (401, 503)
+
+
+
+def test_ai2_returns_technical_review_to_ai3_idempotently(client, monkeypatch):
+    from app import storage
+    monkeypatch.setenv("CEZEL_AI_2_TOKEN", "ai-two-secret")
+    report = {
+        "claim_key": "capacity", "evidence_count": 1, "review_count": 1, "verified": False,
+        "independent_reviews": [{"review": {"verified": False, "agreements": [], "disagreements": [],
+            "unsupported_conclusions": [], "missing_context": [], "caveats": []}}],
+        "synthesis": {key: [] for key in ("agreements", "disagreements", "unsupported_conclusions", "missing_context", "caveats")},
+        "source_independence": {"organizational_independence_verified": False},
+        "contradiction_analysis": {"verified": False, "winner": None, "semantic_analysis_performed": False},
+        "evidence_quality": {"factual_accuracy_verified": False},
+    }
+    saved = {}
+    monkeypatch.setattr(storage, "record_audit_event", lambda *args: None)
+    def fake_get(message_id):
+        return saved.get(message_id)
+    def fake_create(**kwargs):
+        saved[kwargs["message_id"]] = {
+            "message_id": kwargs["message_id"], "sender_core": kwargs["sender_core"],
+            "recipient_core": kwargs["recipient_core"], "status": "pending", "payload": kwargs["payload"],
+        }
+        return saved[kwargs["message_id"]]
+    monkeypatch.setattr(storage, "get_core_message", fake_get)
+    monkeypatch.setattr(storage, "create_core_message", fake_create)
+    headers = {"Authorization": "Bearer ai-two-secret"}
+    url = "/internal/research/claims/capacity/technical-review/return-to-ai3"
+    first = client.post(url, headers=headers, json={"report": report})
+    second = client.post(url, headers=headers, json={"report": report})
+    assert first.status_code == 200
+    assert second.status_code == 200
+    assert first.json()["message"]["recipient_core"] == "AI-3"
+    assert first.json()["message"]["payload"]["message_type"] == "research_ai2_technical_review_result"
+    assert second.json()["idempotent"] is True
+    assert first.json()["verified"] is False
+
+
+def test_ai2_review_return_rejects_claim_mismatch(client, monkeypatch):
+    monkeypatch.setenv("CEZEL_AI_2_TOKEN", "ai-two-secret")
+    response = client.post(
+        "/internal/research/claims/other/technical-review/return-to-ai3",
+        headers={"Authorization": "Bearer ai-two-secret"},
+        json={"report": {"claim_key": "capacity", "verified": False}},
+    )
+    assert response.status_code == 200
+    result = response.json()["technical_review"]
+    assert result["status"] == "rejected"
+    assert "claim_key_mismatch" in result["errors"]
