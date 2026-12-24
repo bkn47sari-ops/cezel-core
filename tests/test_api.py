@@ -342,3 +342,68 @@ def test_task_detail_returns_404_for_unknown_id(client):
 def test_task_list_requires_admin_authentication(client):
     response = client.get("/internal/tasks")
     assert response.status_code == 401
+
+
+
+def _create_analysis_task(client):
+    response = client.post(
+        "/internal/tasks/plan",
+        headers=auth(),
+        json={"task_type": "analysis", "objective": "Check controlled task transitions."},
+    )
+    assert response.status_code == 200
+    return response.json()["task_id"]
+
+
+def test_task_can_be_queued_without_claiming_execution(client):
+    task_id = _create_analysis_task(client)
+    response = client.post(f"/internal/tasks/{task_id}/queue", headers=auth())
+    assert response.status_code == 200
+    body = response.json()
+    assert body["task"]["status"] == "queued_waiting_for_worker"
+    assert body["execution"] == "not_started"
+    assert "No model has been called" in body["message"]
+
+
+def test_task_cannot_be_queued_twice(client):
+    task_id = _create_analysis_task(client)
+    first = client.post(f"/internal/tasks/{task_id}/queue", headers=auth())
+    second = client.post(f"/internal/tasks/{task_id}/queue", headers=auth())
+    assert first.status_code == 200
+    assert second.status_code == 409
+
+
+def test_task_queue_requires_admin_authentication(client):
+    task_id = _create_analysis_task(client)
+    response = client.post(f"/internal/tasks/{task_id}/queue")
+    assert response.status_code == 401
+
+
+def test_task_can_be_cancelled_before_worker_execution(client):
+    task_id = _create_analysis_task(client)
+    queued = client.post(f"/internal/tasks/{task_id}/queue", headers=auth())
+    assert queued.status_code == 200
+
+    cancelled = client.post(f"/internal/tasks/{task_id}/cancel", headers=auth())
+    assert cancelled.status_code == 200
+    assert cancelled.json()["task"]["status"] == "cancelled"
+
+
+def test_cancelled_task_cannot_be_queued_again(client):
+    task_id = _create_analysis_task(client)
+    assert client.post(f"/internal/tasks/{task_id}/cancel", headers=auth()).status_code == 200
+    response = client.post(f"/internal/tasks/{task_id}/queue", headers=auth())
+    assert response.status_code == 409
+
+
+def test_queue_unknown_task_returns_404(client):
+    response = client.post("/internal/tasks/unknown/queue", headers=auth())
+    assert response.status_code == 404
+
+
+def test_task_queue_and_cancel_are_audited(client):
+    task_id = _create_analysis_task(client)
+    assert client.post(f"/internal/tasks/{task_id}/queue", headers=auth()).status_code == 200
+    assert client.post(f"/internal/tasks/{task_id}/cancel", headers=auth()).status_code == 200
+    events = client.get("/internal/audit", headers=auth()).json()["events"]
+    assert [event["event_type"] for event in events[:2]] == ["task.cancel", "task.queue"]
