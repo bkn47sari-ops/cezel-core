@@ -973,3 +973,93 @@ def test_orchestrator_result_requires_admin_auth_and_valid_plan(client):
         headers=auth(),
     )
     assert missing.status_code == 404
+
+
+def test_core_message_delivery_isolated_and_acknowledged(client, monkeypatch):
+    monkeypatch.setenv("CEZEL_AI_1_TOKEN", "ai-one-secret")
+    monkeypatch.setenv("CEZEL_AI_2_TOKEN", "ai-two-secret")
+    sent = client.post(
+        "/internal/cores/AI-2/messages",
+        headers={"Authorization": "Bearer ai-one-secret"},
+        json={
+            "sender_core": "AI-1",
+            "task_id": "task-123",
+            "payload": {"question": "Review this calculation", "value": 42},
+        },
+    )
+    assert sent.status_code == 200
+    message = sent.json()["message"]
+    assert message["sender_core"] == "AI-1"
+    assert message["recipient_core"] == "AI-2"
+    assert message["status"] == "pending"
+
+    denied = client.get(
+        "/internal/cores/AI-2/messages",
+        headers={"Authorization": "Bearer ai-one-secret"},
+    )
+    assert denied.status_code == 401
+
+    inbox = client.get(
+        "/internal/cores/AI-2/messages",
+        headers={"Authorization": "Bearer ai-two-secret"},
+    )
+    assert inbox.status_code == 200
+    assert inbox.json()["count"] == 1
+    assert inbox.json()["messages"][0]["payload"]["value"] == 42
+
+    ack = client.post(
+        f"/internal/cores/AI-2/messages/{message['message_id']}/ack",
+        headers={"Authorization": "Bearer ai-two-secret"},
+    )
+    assert ack.status_code == 200
+    assert ack.json()["acknowledged"] is True
+
+    empty = client.get(
+        "/internal/cores/AI-2/messages",
+        headers={"Authorization": "Bearer ai-two-secret"},
+    )
+    assert empty.json()["count"] == 0
+
+
+def test_core_message_sender_cannot_impersonate_another_core(client, monkeypatch):
+    monkeypatch.setenv("CEZEL_AI_1_TOKEN", "ai-one-secret")
+    monkeypatch.setenv("CEZEL_AI_2_TOKEN", "ai-two-secret")
+    response = client.post(
+        "/internal/cores/AI-3/messages",
+        headers={"Authorization": "Bearer ai-two-secret"},
+        json={"sender_core": "AI-1", "payload": {"data": "spoof"}},
+    )
+    assert response.status_code == 401
+
+
+def test_core_message_rejects_self_delivery_and_oversized_payload(client, monkeypatch):
+    monkeypatch.setenv("CEZEL_AI_1_TOKEN", "ai-one-secret")
+    same_core = client.post(
+        "/internal/cores/AI-1/messages",
+        headers={"Authorization": "Bearer ai-one-secret"},
+        json={"sender_core": "AI-1", "payload": {"data": "loop"}},
+    )
+    assert same_core.status_code == 422
+
+    too_large = client.post(
+        "/internal/cores/AI-2/messages",
+        headers={"Authorization": "Bearer ai-one-secret"},
+        json={"sender_core": "AI-1", "payload": {"data": "x" * 17000}},
+    )
+    assert too_large.status_code == 413
+
+
+def test_core_message_acknowledgement_is_recipient_only(client, monkeypatch):
+    monkeypatch.setenv("CEZEL_AI_1_TOKEN", "ai-one-secret")
+    monkeypatch.setenv("CEZEL_AI_2_TOKEN", "ai-two-secret")
+    sent = client.post(
+        "/internal/cores/AI-2/messages",
+        headers={"Authorization": "Bearer ai-one-secret"},
+        json={"sender_core": "AI-1", "payload": {"status": "check"}},
+    ).json()["message"]
+
+    denied = client.post(
+        f"/internal/cores/AI-2/messages/{sent['message_id']}/ack",
+        headers={"Authorization": "Bearer ai-one-secret"},
+    )
+    assert denied.status_code == 401
