@@ -2673,6 +2673,12 @@ def test_knowledge_review_snapshot_trend_endpoint(client):
     assert body["chronological"] is True
     assert body["points"][-1]["review_count"] == 2
     assert body["points"][-1]["agreement_items"] == 1
+    assert body["points"][0]["change_from_previous"] is None
+    change = body["points"][-1]["change_from_previous"]
+    assert change["metric_deltas"]["review_count"] == 1
+    assert change["core_coverage_added"] == ["AI-2"]
+    assert change["average_confidence_delta"] == 0.3
+    assert body["change_analysis"] == "adjacent_snapshot_structural_deltas"
     assert body["factual_accuracy_verified"] is False
     invalid = client.get(
         f"/internal/knowledge/nodes/{claim}/review-synthesis/trend?limit=1",

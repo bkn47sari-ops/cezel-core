@@ -227,3 +227,10 @@ Each point reports review count, participating cores, counts of feedback categor
 self-reported average confidence. This is a snapshot-history view, not semantic trend detection,
 quality scoring, factual verification, or model inference. At least two snapshots are requested by the
 limit contract; fewer existing snapshots are returned as-is.
+
+
+## Knowledge Review Snapshot Change Analysis v2
+
+The snapshot trend endpoint now reports deterministic changes between each adjacent pair of chronological snapshots. It includes numeric deltas for review and feedback-category counts, added or removed core coverage, and an average-confidence delta when both snapshots contain numeric values.
+
+The first point has no previous-snapshot comparison. These are structural differences only: confidence is self-reported, counts do not measure quality, and no semantic trend or factual accuracy is assessed. No AI model is called.
