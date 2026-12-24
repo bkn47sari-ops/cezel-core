@@ -325,7 +325,7 @@ def list_tasks(status: str | None = None, limit: int = 100) -> list[dict[str, An
                 db,
                 """SELECT task_id, task_type, assigned_core, objective,
                           constraints_json, status, created_at, worker_id,
-                          lease_expires_at, attempt_count, result_json, error_message, finished_at
+                          lease_expires_at, attempt_count, result_json, error_message, finished_at, cancel_requested
                    FROM tasks WHERE status = ? ORDER BY created_at DESC LIMIT ?""",
                 (status, bounded_limit),
             ).fetchall()
@@ -478,7 +478,7 @@ def claim_next_task(worker_id: str, lease_seconds: int = 120) -> dict[str, Any] 
             db,
             """SELECT task_id, task_type, assigned_core, objective,
                       constraints_json, status, created_at, worker_id,
-                      lease_expires_at, attempt_count, result_json, error_message, finished_at
+                      lease_expires_at, attempt_count, result_json, error_message, finished_at, cancel_requested
                FROM tasks WHERE task_id = ?""",
             (candidate["task_id"],),
         ).fetchone()
