@@ -8,6 +8,7 @@ from app.main import app
 @pytest.fixture
 def client(tmp_path, monkeypatch):
     monkeypatch.setattr(storage, "DB_PATH", str(tmp_path / "test.db"))
+    monkeypatch.setattr(storage, "DATABASE_URL", "")
     monkeypatch.setenv("CEZEL_API_TOKEN", "test-secret-token")
     with TestClient(app) as test_client:
         yield test_client
