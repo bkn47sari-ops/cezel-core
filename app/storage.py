@@ -301,6 +301,8 @@ def _task_dict(row: Any) -> dict[str, Any] | None:
     result["constraints"] = json.loads(result.pop("constraints_json"))
     result["result"] = json.loads(result.pop("result_json")) if result.get("result_json") else None
     result.pop("result_json", None)
+    # SQLite returns 0/1 while PostgreSQL returns bool.
+    result["cancel_requested"] = bool(result.get("cancel_requested", False))
     return result
 
 
