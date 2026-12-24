@@ -1521,3 +1521,58 @@ def test_research_claim_comparison_reports_conflict_without_verifying_truth(clie
 def test_research_evidence_endpoints_require_ai3_auth(client):
     assert client.get("/internal/research/evidence").status_code == 401
     assert client.get("/internal/research/claims/capacity").status_code == 401
+
+
+def test_research_claim_assessment_api_links_claim_to_stored_source(client, monkeypatch):
+    from app import research_fetch
+
+    monkeypatch.setenv("CEZEL_AI_3_TOKEN", "ai-three-secret")
+    monkeypatch.setenv("CEZEL_RESEARCH_ALLOWED_HOSTS", "research.example.org")
+    monkeypatch.setattr(
+        research_fetch,
+        "fetch_html",
+        lambda url, allowed_hosts: {
+            "url": url,
+            "resolved_address": "8.8.8.8",
+            "status_code": 200,
+            "content_type": "text/html",
+            "downloaded_bytes": 70,
+            "html_content": "<title>Capacity</title><p>Measured capacity reached 42 GWh in 2026.</p>",
+            "redirects_followed": 0,
+            "network_request_made": True,
+            "tls_hostname_verified": True,
+            "address_pinned_for_connection": True,
+        },
+    )
+    headers = {"Authorization": "Bearer ai-three-secret"}
+    stored = client.post(
+        "/internal/research/fetch-and-store",
+        headers=headers,
+        json={"url": "https://research.example.org/capacity", "claims": {"capacity": 42}},
+    )
+    assert stored.status_code == 200
+    evidence_id = stored.json()["evidence"]["evidence_id"]
+
+    denied = client.post(
+        f"/internal/research/evidence/{evidence_id}/assess-claim",
+        json={"claim_key": "capacity", "excerpt": "Measured capacity reached 42 GWh in 2026."},
+    )
+    assert denied.status_code == 401
+
+    response = client.post(
+        f"/internal/research/evidence/{evidence_id}/assess-claim",
+        headers=headers,
+        json={"claim_key": "capacity", "excerpt": "Measured capacity reached 42 GWh in 2026."},
+    )
+    assert response.status_code == 200
+    assessment = response.json()["assessment"]
+    assert assessment["support_status"] == "textual_value_match"
+    assert assessment["verified"] is False
+
+    wrong = client.post(
+        f"/internal/research/evidence/{evidence_id}/assess-claim",
+        headers=headers,
+        json={"claim_key": "capacity", "excerpt": "Capacity reached 39 GWh."},
+    )
+    assert wrong.status_code == 200
+    assert wrong.json()["assessment"]["support_status"] == "excerpt_not_found"
