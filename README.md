@@ -159,3 +159,19 @@ disagreements, unsupported conclusions, missing context, and caveats.
 
 Synthesis is deterministic aggregation, not model reasoning. It does not select
 a factual winner, verify claims, or treat AI-1's assessment as proven.
+
+
+## AI-2 Technical Review Engine v1
+
+AI-2 can inspect an AI-3 synthesized research report through
+`POST /internal/research/claims/{claim_key}/technical-review` using its own
+AI-2 credential. The deterministic engine checks the report's claim identity,
+evidence and review counts, review field types and bounds, and required
+unverified-status flags. It rejects malformed structures and any report or
+sub-review that claims verification.
+
+A passed result means only that the submitted report satisfies these structural
+and protocol checks. The engine does not assess engineering correctness,
+semantic reasoning, source credibility, or factual truth, and it does not run
+an AI model. The report is supplied by the caller and is not loaded from a
+trusted persisted report record.
