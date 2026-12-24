@@ -8,7 +8,7 @@ CEZEL AI Evolution: the private-first API foundation for the CEZEL AI ecosystem.
 - Browser-based administration dashboard at `/admin`; the page shell is public, but all data requests require the administrator bearer token.
 - Bearer-token protected internal endpoints.
 - Separate AI-1, AI-2, and AI-3 memory credentials, with administrator override.
-- Separate memory namespaces for AI-1, AI-2, and AI-3.
+- Separate memory namespaces for AI-1, AI-2, and AI-3.\n- Authenticated inter-core message inboxes: a core can send bounded JSON payloads to another core, only the recipient can read and acknowledge them, and sender identity is checked against that core's token.
 - Human-reviewed evolution proposals. Approval records a decision; it does not execute or deploy code.
 - Administrator-only audit endpoint with metadata-only records for memory and proposal changes.
 - Persistent task registry and authenticated orchestrator: `POST /internal/orchestrator/plan` creates parallel or sequential task plans across AI-1/AI-2/AI-3; tasks are saved with normalized dependency records and remain unqueued. Queue requests are rejected until all predecessors are completed, and worker claims independently enforce the same rule. An authenticated result endpoint combines completed outputs and detects disagreements in matching structured `claims` fields.
@@ -57,4 +57,4 @@ A deployment manifest remains intentionally absent until durable database suppor
 4. Add write controls to the administration panel only after security review.
 5. Install and review a self-hosted/custom inference backend, then configure `CEZEL_INFERENCE_BACKEND=package.module:function`; this interface is not itself a trained model.
 
-The project does not claim to contain or train its own foundation model yet. The task planner is a routing scaffold, not an active multi-agent runtime.
+The project does not claim to contain or train its own foundation model yet. The task planner and message inboxes are orchestration infrastructure, not an active multi-agent runtime.
