@@ -1273,3 +1273,28 @@ def test_research_endpoint_limits_source_count(client):
         json={"objective": "Too many sources", "sources": [{"url": "https://example.org"}] * 31},
     )
     assert response.status_code == 422
+
+
+
+def test_research_source_policy_requires_ai3_auth_and_explicit_allowlist(client, monkeypatch):
+    monkeypatch.setenv("CEZEL_AI_3_TOKEN", "ai-three-secret")
+    monkeypatch.setenv("CEZEL_RESEARCH_ALLOWED_HOSTS", "research.example.org")
+    payload = {"url": "https://research.example.org/paper"}
+    denied = client.post("/internal/research/source-policy", json=payload)
+    assert denied.status_code == 401
+
+    accepted = client.post(
+        "/internal/research/source-policy",
+        headers={"Authorization": "Bearer ai-three-secret"},
+        json=payload,
+    )
+    assert accepted.status_code == 200
+    assert accepted.json()["policy"]["allowed_by_policy"] is True
+    assert accepted.json()["policy"]["network_request_made"] is False
+
+    blocked = client.post(
+        "/internal/research/source-policy",
+        headers={"Authorization": "Bearer ai-three-secret"},
+        json={"url": "https://unlisted.example.org/paper"},
+    )
+    assert blocked.json()["policy"]["reason"] == "host_not_allowlisted"
