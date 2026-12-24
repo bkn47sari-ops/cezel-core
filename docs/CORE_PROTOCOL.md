@@ -212,3 +212,23 @@ This endpoint does not download the URL. The caller supplies the HTML, and the
 returned text is unverified evidence. A future network fetcher remains disabled
 until it can pin vetted DNS addresses during the connection, preserve TLS
 hostname verification, disable redirects, and enforce streaming size/time limits.
+
+
+## Research Fetcher v1
+
+AI-3 can request `POST /internal/research/fetch` for an allowlisted HTTPS URL.
+The fetcher resolves the hostname, rejects every non-global address, and opens
+the socket to a vetted IP literal. TLS SNI and certificate verification use
+the original hostname. This prevents a second DNS lookup from silently
+changing the connection destination between preflight and connect.
+
+Redirects are rejected. Only HTTP 200 responses with HTML or XHTML content
+types are accepted. The response is read with a 1 MB cap and bounded timeout.
+The HTML is converted to visible text; raw HTML is not returned by the API or
+stored in audit records. The endpoint requires AI-3 authentication.
+
+This is a narrow retrieval primitive, not a general browser. It does not
+execute JavaScript, fetch subresources, parse PDF files, or verify the truth
+or credibility of retrieved claims. Network tests should use controlled
+mocked transports; production rollout still requires deployment-level
+egress controls and monitoring.
