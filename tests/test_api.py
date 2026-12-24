@@ -2677,7 +2677,7 @@ def test_knowledge_review_snapshot_trend_endpoint(client):
     change = body["points"][-1]["change_from_previous"]
     assert change["metric_deltas"]["review_count"] == 1
     assert change["core_coverage_added"] == ["AI-2"]
-    assert change["average_confidence_delta"] == 0.3
+    assert change["average_confidence_delta"] == pytest.approx(0.3)
     assert body["change_analysis"] == "adjacent_snapshot_structural_deltas"
     assert body["factual_accuracy_verified"] is False
     invalid = client.get(
