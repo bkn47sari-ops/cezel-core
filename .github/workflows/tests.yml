@@ -34,7 +34,6 @@ jobs:
           curl --fail --location --retry 3             https://api.github.com/repos/bkn47sari-ops/cezel-core/tarball/main             --output source.tar.gz
           mkdir source
           tar -xzf source.tar.gz --strip-components=1 -C source
-          cp -a source/. .
       - name: Set up Python
         uses: actions/setup-python@v5
         with:
@@ -44,4 +43,5 @@ jobs:
           python -m pip install --upgrade pip
           pip install -r requirements.txt
       - name: Run API tests
+        working-directory: source
         run: pytest -q
