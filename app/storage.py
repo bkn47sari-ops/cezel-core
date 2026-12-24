@@ -726,7 +726,7 @@ def save_research_evidence(
                     db,
                     """INSERT INTO research_claims
                        (evidence_id, claim_key, value_json) VALUES (?, ?, ?)""",
-                    (evidence_id, str(key).strip().casefold(), json.dumps(value, ensure_ascii=False)),
+                    (evidence_id, " ".join(str(key).casefold().split()), json.dumps(value, ensure_ascii=False)),
                 )
             row = _execute(
                 db,
