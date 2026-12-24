@@ -43,17 +43,11 @@ def _row_dict(row: Any) -> dict[str, Any] | None:
     return dict(row)
 
 
-def initialize() -> None:
+def _migration_plan() -> dict[int, tuple[str, ...]]:
     id_type = "BIGSERIAL PRIMARY KEY" if _uses_postgres() else "INTEGER PRIMARY KEY AUTOINCREMENT"
-    with connect() as db:
-        _execute(db, """
-            CREATE TABLE IF NOT EXISTS schema_migrations (
-                version INTEGER PRIMARY KEY,
-                applied_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
-            )
-        """)
-        _execute(db, f"""
-            CREATE TABLE IF NOT EXISTS memories (
+    return {
+        1: (
+            f"""CREATE TABLE IF NOT EXISTS memories (
                 id {id_type},
                 core TEXT NOT NULL,
                 memory_key TEXT NOT NULL,
@@ -61,10 +55,8 @@ def initialize() -> None:
                 created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
                 updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
                 UNIQUE(core, memory_key)
-            )
-        """)
-        _execute(db, f"""
-            CREATE TABLE IF NOT EXISTS evolution_proposals (
+            )""",
+            f"""CREATE TABLE IF NOT EXISTS evolution_proposals (
                 id {id_type},
                 core TEXT NOT NULL,
                 title TEXT NOT NULL,
@@ -72,13 +64,33 @@ def initialize() -> None:
                 status TEXT NOT NULL DEFAULT 'pending',
                 created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
                 reviewed_at TEXT
+            )""",
+        ),
+    }
+
+
+def initialize() -> None:
+    with connect() as db:
+        _execute(db, """
+            CREATE TABLE IF NOT EXISTS schema_migrations (
+                version INTEGER PRIMARY KEY,
+                applied_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
             )
         """)
-        _execute(
-            db,
-            "INSERT INTO schema_migrations (version) VALUES (?) ON CONFLICT(version) DO NOTHING",
-            (1,),
-        )
+        applied = {
+            row["version"]
+            for row in _execute(db, "SELECT version FROM schema_migrations").fetchall()
+        }
+        for version, statements in sorted(_migration_plan().items()):
+            if version in applied:
+                continue
+            for statement in statements:
+                _execute(db, statement)
+            _execute(
+                db,
+                "INSERT INTO schema_migrations (version) VALUES (?)",
+                (version,),
+            )
 
 
 def list_memories(core: str) -> list[dict[str, Any]]:
