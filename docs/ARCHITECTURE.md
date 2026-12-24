@@ -21,7 +21,9 @@ No AI core may silently modify production code, credentials, access controls, or
 
 ## API principles
 - Keep internal endpoints authenticated.
-- The current implementation uses one shared administrator bearer token. It is a development baseline, not per-core identity or least-privilege authorization. Add separate service identities and scoped permissions before production.
+- Internal administrative and evolution endpoints use the administrator bearer token.
+- Memory endpoints accept a distinct bearer token for each core (`CEZEL_AI_1_TOKEN`, `CEZEL_AI_2_TOKEN`, `CEZEL_AI_3_TOKEN`). The administrator token can override core scopes. If a core-specific token is not configured, that core falls back to administrator-token authentication.
+- Store all tokens as encrypted environment variables. Rotate them independently and never commit their values.
 - Never commit secrets, tokens, private keys, or personal data.
 - Do not return fabricated model output when no inference backend is configured.
 - Log security-relevant actions without storing unnecessary sensitive content.
