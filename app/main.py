@@ -1893,6 +1893,44 @@ def submit_knowledge_review(core: Core, request_id: str, request: KnowledgeRevie
             "factual_accuracy_verified": False}
 
 
+@app.post("/internal/knowledge/nodes/{node_id}/review-synthesis/snapshots", dependencies=[Depends(require_token)])
+def create_knowledge_review_synthesis_snapshot(node_id: str) -> dict[str, object]:
+    summary = storage.summarize_knowledge_conflicts(node_id, 100)
+    if summary is None:
+        raise HTTPException(status_code=404, detail="Knowledge node not found")
+    if summary["node"]["node_type"] != "research_claim":
+        raise HTTPException(status_code=422, detail="Review snapshots require a research_claim node")
+    reviews = storage.list_knowledge_review_results(node_id)
+    canonical = json.dumps(
+        [{"request_id": item["request_id"], "assigned_core": item["assigned_core"],
+          "result": item["result"]} for item in reviews],
+        ensure_ascii=False, sort_keys=True, separators=(",", ":"),
+    )
+    fingerprint = hashlib.sha256(canonical.encode("utf-8")).hexdigest()
+    snapshot_id = str(uuid.uuid5(uuid.NAMESPACE_URL, f"cezel-review-snapshot:{node_id}:{fingerprint}"))
+    from app.knowledge_synthesis import synthesize_reviews
+    synthesis = synthesize_reviews(node_id, reviews)
+    snapshot, created = storage.save_knowledge_review_synthesis(
+        snapshot_id, node_id, fingerprint, synthesis
+    )
+    if created:
+        storage.record_audit_event("knowledge.review_synthesis_snapshotted", "admin", "all_cores", snapshot_id)
+    return {"snapshot": snapshot, "created": created, "idempotent": not created}
+
+
+@app.get("/internal/knowledge/nodes/{node_id}/review-synthesis/history", dependencies=[Depends(require_token)])
+def get_knowledge_review_synthesis_history(node_id: str, limit: int = 50) -> dict[str, object]:
+    summary = storage.summarize_knowledge_conflicts(node_id, 100)
+    if summary is None:
+        raise HTTPException(status_code=404, detail="Knowledge node not found")
+    if summary["node"]["node_type"] != "research_claim":
+        raise HTTPException(status_code=422, detail="Review history requires a research_claim node")
+    if limit < 1 or limit > 100:
+        raise HTTPException(status_code=422, detail="Limit must be between 1 and 100")
+    snapshots = storage.list_knowledge_review_syntheses(node_id, limit)
+    return {"node_id": node_id, "snapshots": snapshots, "count": len(snapshots)}
+
+
 @app.get("/internal/knowledge/nodes/{node_id}/review-synthesis", dependencies=[Depends(require_token)])
 def synthesize_knowledge_reviews(node_id: str) -> dict[str, object]:
     summary = storage.summarize_knowledge_conflicts(node_id, 100)

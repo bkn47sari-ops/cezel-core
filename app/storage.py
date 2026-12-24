@@ -250,6 +250,17 @@ def _migration_plan() -> dict[int, tuple[str, ...]]:
             )""",
             "CREATE INDEX IF NOT EXISTS idx_knowledge_review_results_core ON knowledge_review_results(assigned_core, submitted_at)",
         ),
+        19: (
+            """CREATE TABLE IF NOT EXISTS knowledge_review_syntheses (
+                snapshot_id TEXT PRIMARY KEY,
+                node_id TEXT NOT NULL REFERENCES knowledge_nodes(node_id) ON DELETE CASCADE,
+                source_fingerprint TEXT NOT NULL,
+                result_json TEXT NOT NULL,
+                created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                UNIQUE(node_id, source_fingerprint)
+            )""",
+            "CREATE INDEX IF NOT EXISTS idx_knowledge_review_syntheses_node ON knowledge_review_syntheses(node_id, created_at)",
+        ),
     }
 
 
@@ -1485,3 +1496,35 @@ def list_knowledge_review_results(node_id):
         item["result"] = json.loads(item.pop("result_json"))
         results.append(item)
     return results
+
+
+def save_knowledge_review_synthesis(snapshot_id, node_id, source_fingerprint, result):
+    serialized = json.dumps(result, ensure_ascii=False, sort_keys=True)
+    with connect() as db:
+        cursor = _execute(db, """INSERT INTO knowledge_review_syntheses
+            (snapshot_id, node_id, source_fingerprint, result_json)
+            VALUES (?, ?, ?, ?) ON CONFLICT(node_id, source_fingerprint) DO NOTHING""",
+            (snapshot_id, node_id, source_fingerprint, serialized))
+        created = cursor.rowcount > 0
+        row = _execute(db, """SELECT snapshot_id, node_id, source_fingerprint,
+            result_json, created_at FROM knowledge_review_syntheses
+            WHERE node_id = ? AND source_fingerprint = ?""",
+            (node_id, source_fingerprint)).fetchone()
+    item = dict(row)
+    item["result"] = json.loads(item.pop("result_json"))
+    return item, created
+
+
+def list_knowledge_review_syntheses(node_id, limit=50):
+    bounded = max(1, min(int(limit), 100))
+    with connect() as db:
+        rows = _execute(db, """SELECT snapshot_id, node_id, source_fingerprint,
+            result_json, created_at FROM knowledge_review_syntheses
+            WHERE node_id = ? ORDER BY created_at DESC, snapshot_id DESC LIMIT ?""",
+            (node_id, bounded)).fetchall()
+    items = []
+    for row in rows:
+        item = dict(row)
+        item["result"] = json.loads(item.pop("result_json"))
+        items.append(item)
+    return items

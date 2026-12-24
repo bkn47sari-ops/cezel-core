@@ -2554,3 +2554,50 @@ def test_knowledge_review_synthesis_returns_partial_when_reviews_missing(client)
     assert body["review_count"] == 0
     assert body["all_cores_submitted"] is False
     assert body["status"] == "awaiting_reviews"
+
+
+
+def test_knowledge_review_synthesis_snapshots_are_immutable_and_idempotent(client, monkeypatch):
+    monkeypatch.setenv("CEZEL_AI_1_TOKEN", "snap-ai1")
+    claim = client.post("/internal/knowledge/nodes", headers=auth(), json={
+        "node_type": "research_claim", "label": "Snapshot claim", "external_ref": "snapshot-claim"
+    }).json()["node"]["node_id"]
+    source = client.post("/internal/knowledge/nodes", headers=auth(), json={
+        "node_type": "evidence", "label": "Snapshot evidence", "external_ref": "snapshot-evidence"
+    }).json()["node"]["node_id"]
+    client.post("/internal/knowledge/edges", headers=auth(), json={
+        "source_node_id": source, "target_node_id": claim, "relation_type": "supports"
+    })
+    dispatch = client.post(f"/internal/knowledge/nodes/{claim}/review-requests", headers=auth())
+    request_id = next(x["request_id"] for x in dispatch.json()["requests"] if x["assigned_core"] == "AI-1")
+    headers = {"Authorization": "Bearer snap-ai1"}
+    assert client.post(f"/internal/knowledge/review-inbox/AI-1/{request_id}/ack", headers=headers).status_code == 200
+    payload = {"summary": "Review one", "agreements": ["Evidence is traceable"],
+               "disagreements": [], "missing_context": [], "caveats": [],
+               "confidence": 0.5, "factual_accuracy_verified": False}
+    assert client.post(f"/internal/knowledge/review-inbox/AI-1/{request_id}/result",
+                       headers=headers, json=payload).status_code == 200
+    url = f"/internal/knowledge/nodes/{claim}/review-synthesis/snapshots"
+    first = client.post(url, headers=auth())
+    second = client.post(url, headers=auth())
+    assert first.status_code == 200 and first.json()["created"] is True
+    assert second.status_code == 200 and second.json()["idempotent"] is True
+    first_id = first.json()["snapshot"]["snapshot_id"]
+    payload["summary"] = "Updated review is not allowed"
+    rejected = client.post(f"/internal/knowledge/review-inbox/AI-1/{request_id}/result",
+                           headers=headers, json=payload)
+    assert rejected.status_code == 409
+    history = client.get(f"/internal/knowledge/nodes/{claim}/review-synthesis/history", headers=auth())
+    assert history.status_code == 200
+    assert history.json()["count"] == 1
+    assert history.json()["snapshots"][0]["snapshot_id"] == first_id
+
+
+def test_knowledge_review_synthesis_snapshot_history_validates_limit(client):
+    claim = client.post("/internal/knowledge/nodes", headers=auth(), json={
+        "node_type": "research_claim", "label": "Snapshot limit", "external_ref": "snapshot-limit"
+    }).json()["node"]["node_id"]
+    response = client.get(
+        f"/internal/knowledge/nodes/{claim}/review-synthesis/history?limit=101", headers=auth()
+    )
+    assert response.status_code == 422

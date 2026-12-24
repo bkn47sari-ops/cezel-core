@@ -567,3 +567,16 @@ the arithmetic mean of submitted confidence values. It does not use an LLM,
 infer semantic agreement, rank reviewer correctness, or verify factual claims.
 A partial result is returned while reviews are missing. Treat grouped text as
 reviewer-submitted observations, not established facts.
+
+
+## Knowledge Graph v9: immutable review synthesis snapshots
+
+Administrators can save a deterministic synthesis snapshot through
+`POST /internal/knowledge/nodes/{node_id}/review-synthesis/snapshots`
+and inspect prior snapshots through
+`GET /internal/knowledge/nodes/{node_id}/review-synthesis/history`.
+Each snapshot is keyed by a SHA-256 fingerprint of the exact submitted review
+set. Repeating a snapshot request for unchanged reviews is idempotent; a new
+review set creates a separate immutable snapshot. Snapshot history is bounded
+to 100 records per request and is audited on creation. Snapshots preserve
+submitted review state; they do not imply model execution or factual verification.
