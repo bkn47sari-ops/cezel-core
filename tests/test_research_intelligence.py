@@ -28,3 +28,13 @@ def test_conflicting_values_do_not_get_misrepresented_as_corroboration():
     ])
     assert result["max_distinct_hosts_supporting_one_value"] == 1
     assert result["status"] == "single_host_only"
+
+
+
+def test_structured_claim_values_use_stable_comparison():
+    result = analyze_source_independence([
+        {"url": "https://alpha.example/a", "value": {"x": 1, "y": 2}},
+        {"url": "https://beta.example/b", "value": {"y": 2, "x": 1}},
+    ])
+    assert result["max_distinct_hosts_supporting_one_value"] == 2
+    assert result["status"] == "multiple_distinct_hosts"
