@@ -103,6 +103,9 @@ def _migration_plan() -> dict[int, tuple[str, ...]]:
             "ALTER TABLE tasks ADD COLUMN error_message TEXT",
             "ALTER TABLE tasks ADD COLUMN finished_at TEXT",
         ),
+        6: (
+            "ALTER TABLE tasks ADD COLUMN cancel_requested BOOLEAN NOT NULL DEFAULT FALSE",
+        ),
     }
 
 
@@ -307,7 +310,7 @@ def get_task(task_id: str) -> dict[str, Any] | None:
             db,
             """SELECT task_id, task_type, assigned_core, objective,
                       constraints_json, status, created_at, worker_id,
-                      lease_expires_at, attempt_count, result_json, error_message, finished_at
+                      lease_expires_at, attempt_count, result_json, error_message, finished_at, cancel_requested
                FROM tasks WHERE task_id = ?""",
             (task_id,),
         ).fetchone()
@@ -358,6 +361,38 @@ def transition_task(
             return None
     return get_task(task_id)
 
+
+
+def request_task_cancellation(task_id: str) -> dict[str, Any] | None:
+    """Set a cooperative cancellation flag for a currently leased task."""
+    with connect() as db:
+        cursor = _execute(
+            db,
+            """UPDATE tasks SET cancel_requested = TRUE
+               WHERE task_id = ? AND status = 'worker_claimed'""",
+            (task_id,),
+        )
+        if cursor.rowcount == 0:
+            return None
+    return get_task(task_id)
+
+
+def acknowledge_task_cancellation(task_id: str, worker_id: str) -> dict[str, Any] | None:
+    """Allow the active lease owner to acknowledge a requested cancellation."""
+    now_text = datetime.now(timezone.utc).isoformat()
+    with connect() as db:
+        cursor = _execute(
+            db,
+            """UPDATE tasks
+               SET status = 'cancelled', finished_at = ?, lease_expires_at = NULL
+               WHERE task_id = ? AND status = 'worker_claimed'
+                 AND worker_id = ? AND lease_expires_at > ?
+                 AND cancel_requested = TRUE""",
+            (now_text, task_id, worker_id, now_text),
+        )
+        if cursor.rowcount == 0:
+            return None
+    return get_task(task_id)
 
 
 def renew_task_lease(
