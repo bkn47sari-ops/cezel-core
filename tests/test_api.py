@@ -331,6 +331,54 @@ def test_audit_endpoint_enforces_maximum_limit(client):
 
 
 
+def test_orchestrator_parallel_review_creates_three_unqueued_core_tasks(client):
+    response = client.post(
+        "/internal/orchestrator/plan",
+        headers=auth(),
+        json={
+            "mode": "parallel_review",
+            "objective": "Assess a new CEZEL product concept",
+            "constraints": ["Do not access external secrets"],
+        },
+    )
+    assert response.status_code == 200
+    body = response.json()
+    assert body["status"] == "planned_not_dispatched"
+    assert body["execution"] == "not_started"
+    assert [task["core"] for task in body["tasks"]] == ["AI-1", "AI-2", "AI-3"]
+    assert all(task["status"] == "planned_not_dispatched" for task in body["tasks"])
+    assert all(task["depends_on_task_ids"] == [] for task in body["tasks"])
+    saved = client.get("/internal/tasks", headers=auth()).json()["tasks"]
+    assert len(saved) == 3
+    assert all(body["plan_id"] in str(task["constraints"]) for task in saved)
+
+
+def test_orchestrator_sequential_review_records_task_dependencies(client):
+    response = client.post(
+        "/internal/orchestrator/plan",
+        headers=auth(),
+        json={
+            "mode": "sequential_review",
+            "objective": "Review the proposed battery system",
+        },
+    )
+    assert response.status_code == 200
+    tasks = response.json()["tasks"]
+    assert len(tasks) == 3
+    assert tasks[0]["depends_on_task_ids"] == []
+    assert tasks[1]["depends_on_task_ids"] == [tasks[0]["task_id"]]
+    assert tasks[2]["depends_on_task_ids"] == [tasks[1]["task_id"]]
+    assert all(task["status"] == "planned_not_dispatched" for task in tasks)
+
+
+def test_orchestrator_requires_admin_authentication(client):
+    response = client.post(
+        "/internal/orchestrator/plan",
+        json={"mode": "parallel_review", "objective": "Plan a technical review"},
+    )
+    assert response.status_code == 401
+
+
 def test_task_planner_assigns_analysis_to_ai1_without_execution(client):
     response = client.post(
         "/internal/tasks/plan",
