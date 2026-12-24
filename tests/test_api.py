@@ -2497,3 +2497,60 @@ def test_knowledge_review_results_require_ack_and_are_core_scoped(client, monkey
     assert report.status_code == 200 and report.json()["result_count"] == 1
     assert report.json()["all_cores_submitted"] is False
     assert report.json()["factual_accuracy_verified"] is False
+
+
+
+def test_knowledge_review_synthesis_groups_exact_feedback_and_reports_coverage(client, monkeypatch):
+    monkeypatch.setenv("CEZEL_AI_1_TOKEN", "synth-ai1")
+    monkeypatch.setenv("CEZEL_AI_2_TOKEN", "synth-ai2")
+    monkeypatch.setenv("CEZEL_AI_3_TOKEN", "synth-ai3")
+    claim = client.post("/internal/knowledge/nodes", headers=auth(), json={
+        "node_type": "research_claim", "label": "Synthesis claim", "external_ref": "synthesis-claim"
+    }).json()["node"]["node_id"]
+    source_ids = []
+    for ref, relation in (("synth-source-a", "supports"), ("synth-source-b", "contradicts")):
+        source = client.post("/internal/knowledge/nodes", headers=auth(), json={
+            "node_type": "evidence", "label": ref, "external_ref": ref
+        }).json()["node"]["node_id"]
+        source_ids.append(source)
+        client.post("/internal/knowledge/edges", headers=auth(), json={
+            "source_node_id": source, "target_node_id": claim, "relation_type": relation
+        })
+    dispatch = client.post(f"/internal/knowledge/nodes/{claim}/review-requests", headers=auth())
+    for core in ("AI-1", "AI-2", "AI-3"):
+        token = f"synth-{core.lower().replace('-', '')}"
+        headers = {"Authorization": f"Bearer {token}"}
+        request_id = next(x["request_id"] for x in dispatch.json()["requests"] if x["assigned_core"] == core)
+        assert client.post(f"/internal/knowledge/review-inbox/{core}/{request_id}/ack", headers=headers).status_code == 200
+        payload = {
+            "summary": f"{core} review", "agreements": ["Claim scope is unclear"],
+            "disagreements": ["Sources conflict"] if core != "AI-2" else [],
+            "missing_context": ["Publication date"], "caveats": ["No truth verification"],
+            "confidence": 0.6, "factual_accuracy_verified": False
+        }
+        assert client.post(f"/internal/knowledge/review-inbox/{core}/{request_id}/result",
+                           headers=headers, json=payload).status_code == 200
+    response = client.get(f"/internal/knowledge/nodes/{claim}/review-synthesis", headers=auth())
+    assert response.status_code == 200
+    body = response.json()
+    assert body["review_count"] == 3
+    assert body["core_coverage"] == ["AI-1", "AI-2", "AI-3"]
+    assert body["all_cores_submitted"] is True
+    assert body["agreements"][0]["text"] == "Claim scope is unclear"
+    assert body["agreements"][0]["count"] == 3
+    assert body["disagreements"][0]["count"] == 2
+    assert body["average_confidence"] == 0.6
+    assert body["semantic_consensus_assessed"] is False
+    assert body["factual_accuracy_verified"] is False
+
+
+def test_knowledge_review_synthesis_returns_partial_when_reviews_missing(client):
+    claim = client.post("/internal/knowledge/nodes", headers=auth(), json={
+        "node_type": "research_claim", "label": "Partial synthesis", "external_ref": "partial-synthesis"
+    }).json()["node"]["node_id"]
+    response = client.get(f"/internal/knowledge/nodes/{claim}/review-synthesis", headers=auth())
+    assert response.status_code == 200
+    body = response.json()
+    assert body["review_count"] == 0
+    assert body["all_cores_submitted"] is False
+    assert body["status"] == "awaiting_reviews"

@@ -1893,6 +1893,18 @@ def submit_knowledge_review(core: Core, request_id: str, request: KnowledgeRevie
             "factual_accuracy_verified": False}
 
 
+@app.get("/internal/knowledge/nodes/{node_id}/review-synthesis", dependencies=[Depends(require_token)])
+def synthesize_knowledge_reviews(node_id: str) -> dict[str, object]:
+    summary = storage.summarize_knowledge_conflicts(node_id, 100)
+    if summary is None:
+        raise HTTPException(status_code=404, detail="Knowledge node not found")
+    if summary["node"]["node_type"] != "research_claim":
+        raise HTTPException(status_code=422, detail="Review synthesis requires a research_claim node")
+    results = storage.list_knowledge_review_results(node_id)
+    from app.knowledge_synthesis import synthesize_reviews
+    return synthesize_reviews(node_id, results)
+
+
 @app.get("/internal/knowledge/nodes/{node_id}/review-results", dependencies=[Depends(require_token)])
 def get_knowledge_review_results(node_id: str) -> dict[str, object]:
     summary = storage.summarize_knowledge_conflicts(node_id, 100)

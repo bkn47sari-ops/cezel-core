@@ -556,3 +556,14 @@ and a confidence value. Repeating the identical submission is idempotent; a diff
 second submission is rejected. Administrators retrieve collected results through
 `GET /internal/knowledge/nodes/{node_id}/review-results`.
 This stores submitted content but does not execute a model or establish factual accuracy.
+
+
+## Knowledge Graph v8: deterministic three-core review synthesis
+
+Administrators can retrieve a deterministic synthesis of submitted core reviews at
+`GET /internal/knowledge/nodes/{node_id}/review-synthesis`. The endpoint groups
+exactly matching feedback strings, reports which cores submitted, and calculates
+the arithmetic mean of submitted confidence values. It does not use an LLM,
+infer semantic agreement, rank reviewer correctness, or verify factual claims.
+A partial result is returned while reviews are missing. Treat grouped text as
+reviewer-submitted observations, not established facts.
