@@ -217,3 +217,13 @@ average confidence values. Both snapshots must belong to the requested claim.
 Text is compared by exact normalized snapshot text; semantic equivalence is not assessed.
 Confidence deltas are descriptive only, not calibrated quality measures. The endpoint does not
 verify factual accuracy and does not call an AI model.
+
+
+## Knowledge Review Snapshot Trend v1
+
+Administrators can retrieve a chronological structural timeline of up to 100 immutable review snapshots through
+`GET /internal/knowledge/nodes/{node_id}/review-synthesis/trend?limit=100`.
+Each point reports review count, participating cores, counts of feedback categories, and the available
+self-reported average confidence. This is a snapshot-history view, not semantic trend detection,
+quality scoring, factual verification, or model inference. At least two snapshots are requested by the
+limit contract; fewer existing snapshots are returned as-is.

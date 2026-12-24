@@ -1918,6 +1918,41 @@ def create_knowledge_review_synthesis_snapshot(node_id: str) -> dict[str, object
     return {"snapshot": snapshot, "created": created, "idempotent": not created}
 
 
+@app.get("/internal/knowledge/nodes/{node_id}/review-synthesis/trend", dependencies=[Depends(require_token)])
+def get_knowledge_review_synthesis_trend(node_id: str, limit: int = 100) -> dict[str, object]:
+    summary = storage.summarize_knowledge_conflicts(node_id, 100)
+    if summary is None:
+        raise HTTPException(status_code=404, detail="Knowledge node not found")
+    if summary["node"]["node_type"] != "research_claim":
+        raise HTTPException(status_code=422, detail="Review trend requires a research_claim node")
+    if limit < 2 or limit > 100:
+        raise HTTPException(status_code=422, detail="Limit must be between 2 and 100")
+    snapshots = list(reversed(storage.list_knowledge_review_syntheses(node_id, limit)))
+    points = []
+    for item in snapshots:
+        result = item["result"]
+        points.append({
+            "snapshot_id": item["snapshot_id"],
+            "created_at": item["created_at"],
+            "review_count": result.get("review_count", 0),
+            "core_coverage": result.get("core_coverage", []),
+            "agreement_items": len(result.get("agreements", [])),
+            "disagreement_items": len(result.get("disagreements", [])),
+            "missing_context_items": len(result.get("missing_context", [])),
+            "caveat_items": len(result.get("caveats", [])),
+            "average_confidence": result.get("average_confidence"),
+        })
+    return {
+        "node_id": node_id,
+        "points": points,
+        "count": len(points),
+        "chronological": True,
+        "semantic_trend_assessed": False,
+        "factual_accuracy_verified": False,
+        "execution": "deterministic_snapshot_trend",
+    }
+
+
 @app.get("/internal/knowledge/nodes/{node_id}/review-synthesis/compare", dependencies=[Depends(require_token)])
 def compare_knowledge_review_synthesis_snapshots(
     node_id: str, before_snapshot_id: str, after_snapshot_id: str

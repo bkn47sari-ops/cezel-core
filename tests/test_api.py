@@ -2647,3 +2647,36 @@ def test_knowledge_review_snapshot_compare_endpoint(client):
         headers=auth(),
     )
     assert missing.status_code == 404
+
+def test_knowledge_review_snapshot_trend_endpoint(client):
+    claim = client.post("/internal/knowledge/nodes", headers=auth(), json={
+        "node_type": "research_claim", "label": "Trend claim", "external_ref": "trend-claim"
+    }).json()["node"]["node_id"]
+    first = {
+        "node_id": claim, "status": "awaiting_reviews", "review_count": 1,
+        "core_coverage": ["AI-1"], "missing_cores": ["AI-2", "AI-3"],
+        "all_cores_submitted": False, "agreements": [], "disagreements": [],
+        "missing_context": [], "caveats": [], "average_confidence": 0.4,
+        "semantic_consensus_assessed": False, "factual_accuracy_verified": False,
+    }
+    second = {**first, "review_count": 2, "core_coverage": ["AI-1", "AI-2"],
+              "average_confidence": 0.7, "agreements": [{"text": "A", "count": 1}]}
+    storage.save_knowledge_review_synthesis("trend-old", claim, "trend-fp-old", first)
+    storage.save_knowledge_review_synthesis("trend-new", claim, "trend-fp-new", second)
+    response = client.get(
+        f"/internal/knowledge/nodes/{claim}/review-synthesis/trend",
+        headers=auth(),
+    )
+    assert response.status_code == 200
+    body = response.json()
+    assert body["count"] == 2
+    assert body["chronological"] is True
+    assert body["points"][-1]["review_count"] == 2
+    assert body["points"][-1]["agreement_items"] == 1
+    assert body["factual_accuracy_verified"] is False
+    invalid = client.get(
+        f"/internal/knowledge/nodes/{claim}/review-synthesis/trend?limit=1",
+        headers=auth(),
+    )
+    assert invalid.status_code == 422
+
