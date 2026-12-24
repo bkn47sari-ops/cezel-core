@@ -1583,3 +1583,50 @@ def test_research_claim_assessment_api_links_claim_to_stored_source(client, monk
     )
     assert wrong.status_code == 200
     assert wrong.json()["assessment"]["support_status"] == "excerpt_not_found"
+
+
+def test_contextual_claim_analysis_uses_configured_model_and_validates_output(client, monkeypatch):
+    import json
+    from app import inference, storage
+
+    monkeypatch.setenv("CEZEL_AI_3_TOKEN", "ai-three-secret")
+    monkeypatch.setattr(storage, "compare_research_claims", lambda key: {
+        "claim_key": key,
+        "evidence_count": 1,
+        "entries": [{
+            "evidence_id": "ev-1",
+            "url": "https://research.example.org/report",
+            "title": "Report",
+            "publisher": "Research Org",
+            "published_at": "2026-12-20",
+            "value": 42,
+            "support_status": "textual_value_match",
+            "evidence_excerpt": "Capacity reached 42 units.",
+        }],
+    })
+    model_result = {
+        "summary": "The excerpt literally supports the submitted value.",
+        "agreements": ["The reported value is 42."],
+        "disagreements": [],
+        "caveats": ["Only one source is available."],
+        "confidence": "medium",
+        "verified": False,
+    }
+    monkeypatch.setattr(
+        inference, "generate",
+        lambda core, message: {"response": json.dumps(model_result), "metadata": {"backend": "test"}},
+    )
+    response = client.post(
+        "/internal/research/claims/capacity/contextual-analysis",
+        headers={"Authorization": "Bearer ai-three-secret"},
+    )
+    assert response.status_code == 200
+    body = response.json()
+    assert body["analysis"] == model_result
+    assert body["execution"] == "model_backend_called"
+    assert body["verified"] is False
+
+
+def test_contextual_claim_analysis_requires_ai3_auth(client):
+    response = client.post("/internal/research/claims/capacity/contextual-analysis")
+    assert response.status_code == 401
