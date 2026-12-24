@@ -1,7 +1,7 @@
 # CEZEL Core Protocol v1
 
 ## Status
-This document defines the intended operating contract for the three CEZEL cores. It is a design specification, not an implemented multi-agent runtime. The current API has core-scoped memory authentication and storage, but it does not yet execute core-to-core messages or model inference.
+This document defines the operating contract for the three CEZEL cores. The API now supports authenticated workflow planning and task persistence. It still does not execute core-to-core messages, enforce dependency-aware dispatch, or provide a trained model.
 
 ## Core identities and responsibilities
 
@@ -32,7 +32,7 @@ Every result must carry:
 - `assumptions` and `limitations`.
 - `validation`: checks performed and their outcomes.
 
-This contract is a future schema. No task queue or result endpoint is implemented yet.
+This contract remains the target result schema. The current task registry stores task objectives, constraints, status, worker lease data, and completion payloads; it does not yet enforce this full result contract.
 
 ## Isolation and delegation
 
@@ -66,3 +66,16 @@ This contract is a future schema. No task queue or result endpoint is implemente
 - No shared unrestricted memory.
 - No direct core-to-core database connections.
 - No assumption that the three core identities represent three separately trained models.
+
+
+## Current orchestrator implementation
+
+`POST /internal/orchestrator/plan` accepts one of three workflow modes:
+`parallel_review`, `sequential_review`, or
+`analysis_then_engineering`. It creates persisted task records for the
+selected cores, assigns a plan identifier, and records predecessor task IDs
+for sequential stages. Every task remains `planned_not_dispatched`.
+The endpoint does not queue tasks, and the worker does not yet enforce
+dependency metadata. This prevents a sequential workflow from accidentally
+running out of order. Dependency-aware dispatch and result aggregation remain
+future work.
