@@ -46,6 +46,12 @@ def _row_dict(row: Any) -> dict[str, Any] | None:
 def initialize() -> None:
     id_type = "BIGSERIAL PRIMARY KEY" if _uses_postgres() else "INTEGER PRIMARY KEY AUTOINCREMENT"
     with connect() as db:
+        _execute(db, """
+            CREATE TABLE IF NOT EXISTS schema_migrations (
+                version INTEGER PRIMARY KEY,
+                applied_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+            )
+        """)
         _execute(db, f"""
             CREATE TABLE IF NOT EXISTS memories (
                 id {id_type},
@@ -68,6 +74,11 @@ def initialize() -> None:
                 reviewed_at TEXT
             )
         """)
+        _execute(
+            db,
+            "INSERT INTO schema_migrations (version) VALUES (?) ON CONFLICT(version) DO NOTHING",
+            (1,),
+        )
 
 
 def list_memories(core: str) -> list[dict[str, Any]]:
