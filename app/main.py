@@ -153,7 +153,7 @@ def plan_task(request: TaskPlanRequest) -> dict[str, object]:
 
 @app.get("/internal/tasks", dependencies=[Depends(require_token)])
 def get_tasks(
-    status: Literal["planned_not_dispatched"] | None = None,
+    status: Literal["planned_not_dispatched", "queued_waiting_for_worker", "cancelled"] | None = None,
     limit: int = 100,
 ) -> dict[str, object]:
     return {"tasks": storage.list_tasks(status, limit)}
@@ -165,6 +165,42 @@ def get_task(task_id: str) -> dict[str, object]:
     if task is None:
         raise HTTPException(status_code=404, detail="Task not found")
     return {"task": task}
+
+
+@app.post("/internal/tasks/{task_id}/queue", dependencies=[Depends(require_token)])
+def queue_task(task_id: str) -> dict[str, object]:
+    task = storage.transition_task(
+        task_id,
+        ["planned_not_dispatched"],
+        "queued_waiting_for_worker",
+    )
+    if task is None:
+        existing = storage.get_task(task_id)
+        if existing is None:
+            raise HTTPException(status_code=404, detail="Task not found")
+        raise HTTPException(status_code=409, detail=f"Task cannot be queued from status: {existing['status']}")
+    storage.record_audit_event("task.queue", "admin", task["assigned_core"], task_id)
+    return {
+        "task": task,
+        "execution": "not_started",
+        "message": "Task is queued and waiting for a worker. No model has been called.",
+    }
+
+
+@app.post("/internal/tasks/{task_id}/cancel", dependencies=[Depends(require_token)])
+def cancel_task(task_id: str) -> dict[str, object]:
+    task = storage.transition_task(
+        task_id,
+        ["planned_not_dispatched", "queued_waiting_for_worker"],
+        "cancelled",
+    )
+    if task is None:
+        existing = storage.get_task(task_id)
+        if existing is None:
+            raise HTTPException(status_code=404, detail="Task not found")
+        raise HTTPException(status_code=409, detail=f"Task cannot be cancelled from status: {existing['status']}")
+    storage.record_audit_event("task.cancel", "admin", task["assigned_core"], task_id)
+    return {"task": task, "message": "Task cancelled. No worker execution was performed."}
 
 
 @app.post("/internal/chat", dependencies=[Depends(require_token)])
