@@ -232,3 +232,24 @@ execute JavaScript, fetch subresources, parse PDF files, or verify the truth
 or credibility of retrieved claims. Network tests should use controlled
 mocked transports; production rollout still requires deployment-level
 egress controls and monitoring.
+
+
+## Research Evidence Store v1
+
+Migration 10 adds `research_evidence` and `research_claims`. AI-3 can call
+`POST /internal/research/fetch-and-store` to fetch an allowlisted HTML source
+through the DNS-pinned fetcher, extract visible text, calculate a SHA-256
+fingerprint, and persist the evidence. Identical canonical URL and content
+fingerprint pairs return the existing evidence record rather than duplicating it.
+
+The stored record includes the extracted text, title, optional publisher/date,
+content hash, and structured claims supplied by the caller. Claim values are
+not inferred by a model. `GET /internal/research/evidence` lists records,
+`GET /internal/research/evidence/{evidence_id}` reads a record, and
+`GET /internal/research/claims/{claim_key}` compares submitted values across
+evidence records. A conflict means values differ; it does not establish which
+value is correct. Every endpoint requires AI-3 authentication.
+
+For privacy, stored canonical references omit URL query parameters and
+fragments. Raw HTML is not stored. Extracted text and submitted claims are
+research material and must still be treated as untrusted input.
