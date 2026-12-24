@@ -1365,3 +1365,60 @@ def test_research_html_extraction_rejects_unapproved_url(client, monkeypatch):
         },
     )
     assert response.status_code == 403
+
+
+def test_research_fetch_endpoint_is_ai3_authenticated_and_extracts_without_exposing_html(client, monkeypatch):
+    from app import research_fetch
+
+    monkeypatch.setenv("CEZEL_AI_3_TOKEN", "ai-three-secret")
+    monkeypatch.setenv("CEZEL_RESEARCH_ALLOWED_HOSTS", "research.example.org")
+    monkeypatch.setattr(
+        research_fetch,
+        "fetch_html",
+        lambda url, allowed_hosts: {
+            "url": url,
+            "resolved_address": "8.8.8.8",
+            "status_code": 200,
+            "content_type": "text/html",
+            "downloaded_bytes": 40,
+            "html_content": "<title>Live report</title><p>Fetched evidence</p>",
+            "redirects_followed": 0,
+            "network_request_made": True,
+            "tls_hostname_verified": True,
+            "address_pinned_for_connection": True,
+        },
+    )
+    payload = {"url": "https://research.example.org/report"}
+    denied = client.post("/internal/research/fetch", json=payload)
+    assert denied.status_code == 401
+
+    response = client.post(
+        "/internal/research/fetch",
+        headers={"Authorization": "Bearer ai-three-secret"},
+        json=payload,
+    )
+    assert response.status_code == 200
+    body = response.json()
+    assert body["execution"] == "bounded_https_fetch_and_local_extraction"
+    assert body["source"]["address_pinned_for_connection"] is True
+    assert body["extraction"]["title"] == "Live report"
+    assert "Fetched evidence" in body["extraction"]["text"]
+    assert "html_content" not in body["source"]
+
+
+def test_research_fetch_endpoint_maps_oversized_response(client, monkeypatch):
+    from app import research_fetch
+
+    monkeypatch.setenv("CEZEL_AI_3_TOKEN", "ai-three-secret")
+    monkeypatch.setenv("CEZEL_RESEARCH_ALLOWED_HOSTS", "research.example.org")
+
+    def too_large(url, allowed_hosts):
+        raise research_fetch.ResearchFetchError("response_too_large")
+
+    monkeypatch.setattr(research_fetch, "fetch_html", too_large)
+    response = client.post(
+        "/internal/research/fetch",
+        headers={"Authorization": "Bearer ai-three-secret"},
+        json={"url": "https://research.example.org/report"},
+    )
+    assert response.status_code == 413
