@@ -203,3 +203,17 @@ Neither status means factual or engineering correctness has been proven.
 The result always carries `verified: false` and
 `factual_accuracy_verified: false`. This deterministic endpoint does not call
 an AI model and does not replace human approval.
+
+
+
+## Knowledge Review Snapshot Comparison v1
+
+Administrators can compare two immutable review snapshots for the same research claim through
+`GET /internal/knowledge/nodes/{node_id}/review-synthesis/compare?before_snapshot_id=...&after_snapshot_id=...`.
+The deterministic comparison reports newly added and removed feedback, changed occurrence counts,
+core-coverage changes, review-count changes, and the difference between available self-reported
+average confidence values. Both snapshots must belong to the requested claim.
+
+Text is compared by exact normalized snapshot text; semantic equivalence is not assessed.
+Confidence deltas are descriptive only, not calibrated quality measures. The endpoint does not
+verify factual accuracy and does not call an AI model.
