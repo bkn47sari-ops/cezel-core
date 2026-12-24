@@ -10,6 +10,9 @@ def client(tmp_path, monkeypatch):
     monkeypatch.setattr(storage, "DB_PATH", str(tmp_path / "test.db"))
     monkeypatch.setattr(storage, "DATABASE_URL", "")
     monkeypatch.setenv("CEZEL_API_TOKEN", "test-secret-token")
+    monkeypatch.setenv("CEZEL_AI_1_TOKEN", "")
+    monkeypatch.setenv("CEZEL_AI_2_TOKEN", "")
+    monkeypatch.setenv("CEZEL_AI_3_TOKEN", "")
     with TestClient(app) as test_client:
         yield test_client
 
@@ -139,3 +142,37 @@ def test_authentication_fails_closed_when_token_is_not_configured(client, monkey
     monkeypatch.setenv("CEZEL_API_TOKEN", "")
     response = client.get("/internal/models", headers=auth())
     assert response.status_code == 503
+
+
+def test_core_scoped_token_cannot_access_another_core(client, monkeypatch):
+    monkeypatch.setenv("CEZEL_AI_1_TOKEN", "ai-one-secret")
+    monkeypatch.setenv("CEZEL_AI_2_TOKEN", "ai-two-secret")
+
+    ai1_auth = {"Authorization": "Bearer ai-one-secret"}
+    created = client.put(
+        "/internal/memory",
+        headers=ai1_auth,
+        json={"core": "AI-1", "key": "private", "content": "AI-1 only"},
+    )
+    assert created.status_code == 200
+
+    blocked_read = client.get("/internal/memory/AI-2", headers=ai1_auth)
+    blocked_write = client.put(
+        "/internal/memory",
+        headers=ai1_auth,
+        json={"core": "AI-2", "key": "intrusion", "content": "not allowed"},
+    )
+    assert blocked_read.status_code == 401
+    assert blocked_write.status_code == 401
+
+    ai2_auth = {"Authorization": "Bearer ai-two-secret"}
+    assert client.get("/internal/memory/AI-2", headers=ai2_auth).status_code == 200
+
+
+def test_admin_token_can_manage_all_core_memories(client):
+    response = client.put(
+        "/internal/memory",
+        headers=auth(),
+        json={"core": "AI-3", "key": "admin", "content": "admin access"},
+    )
+    assert response.status_code == 200
