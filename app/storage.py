@@ -169,6 +169,16 @@ def _migration_plan() -> dict[int, tuple[str, ...]]:
             "ALTER TABLE research_claims ADD COLUMN evidence_excerpt TEXT",
             "ALTER TABLE research_claims ADD COLUMN support_status TEXT NOT NULL DEFAULT 'unassessed'",
         ),
+        12: (
+            """CREATE TABLE IF NOT EXISTS research_reviews (
+                message_id TEXT PRIMARY KEY REFERENCES core_messages(message_id) ON DELETE CASCADE,
+                claim_key TEXT NOT NULL,
+                reviewer_core TEXT NOT NULL CHECK (reviewer_core = 'AI-1'),
+                review_json TEXT NOT NULL,
+                created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+            )""",
+            "CREATE INDEX IF NOT EXISTS idx_research_reviews_claim ON research_reviews(claim_key, created_at)",
+        ),
     }
 
 
@@ -307,6 +317,37 @@ def acknowledge_core_message(message_id: str, recipient_core: str) -> dict[str, 
         if cursor.rowcount == 0:
             return None
     return get_core_message(message_id)
+
+
+
+def create_research_review(message_id: str, claim_key: str, review: dict[str, Any]) -> dict[str, Any] | None:
+    with connect() as db:
+        cursor = _execute(
+            db,
+            """INSERT INTO research_reviews
+               (message_id, claim_key, reviewer_core, review_json)
+               VALUES (?, ?, 'AI-1', ?)
+               ON CONFLICT(message_id) DO NOTHING""",
+            (message_id, claim_key, json.dumps(review, ensure_ascii=False)),
+        )
+        if cursor.rowcount == 0:
+            return None
+    return get_research_review(message_id)
+
+
+def get_research_review(message_id: str) -> dict[str, Any] | None:
+    with connect() as db:
+        row = _execute(
+            db,
+            """SELECT message_id, claim_key, reviewer_core, review_json, created_at
+               FROM research_reviews WHERE message_id = ?""",
+            (message_id,),
+        ).fetchone()
+    if row is None:
+        return None
+    result = dict(row)
+    result["review"] = json.loads(result.pop("review_json"))
+    return result
 
 
 def create_proposal(core: str, title: str, description: str) -> dict[str, Any]:
