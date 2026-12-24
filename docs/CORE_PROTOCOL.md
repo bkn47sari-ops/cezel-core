@@ -507,3 +507,13 @@ Depth is limited to 1–5 and the node budget to 1–200. If the budget is
 exhausted, `truncated` is true. This is structural path discovery only:
 it does not infer meaning, rank evidence, resolve contradictions, or verify
 the facts represented by nodes and edges.
+
+
+### Knowledge Graph v4: shortest-path queries
+
+Administrators can request a shortest path between two known nodes with
+`GET /internal/knowledge/path?start_node_id=...&target_node_id=...&max_depth=5`.
+The search is breadth-first, undirected, and bounded to 1–10 edges. A found
+path returns ordered nodes and edges; an unreachable pair returns
+`found: false`; an unknown endpoint returns 404. The path is a structural
+connection, not proof that the nodes are semantically or factually related.

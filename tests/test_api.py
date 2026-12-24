@@ -2325,3 +2325,41 @@ def test_knowledge_graph_traversal_bounds_and_missing_node(client):
     assert invalid.status_code == 422
     missing = client.get("/internal/knowledge/nodes/missing/traverse", headers=auth())
     assert missing.status_code == 404
+
+
+def test_knowledge_graph_finds_shortest_path(client):
+    ids = []
+    for kind, ref in [("decision", "path-start"), ("evidence", "path-middle"),
+                      ("research_claim", "path-target"), ("task", "path-detour")]:
+        response = client.post("/internal/knowledge/nodes", headers=auth(),
+                               json={"node_type": kind, "label": ref, "external_ref": ref})
+        assert response.status_code == 200
+        ids.append(response.json()["node"]["node_id"])
+    for source, target, relation in [
+        (ids[0], ids[1], "references"), (ids[1], ids[2], "supports"),
+        (ids[0], ids[3], "references"), (ids[3], ids[2], "references"),
+    ]:
+        response = client.post("/internal/knowledge/edges", headers=auth(),
+                               json={"source_node_id": source, "target_node_id": target,
+                                     "relation_type": relation})
+        assert response.status_code == 200
+    response = client.get(f"/internal/knowledge/path?start_node_id={ids[0]}&target_node_id={ids[2]}",
+                          headers=auth())
+    assert response.status_code == 200
+    body = response.json()
+    assert body["found"] is True
+    assert body["path_length"] == 2
+    assert [node["node_id"] for node in body["nodes"]] == ids[:3]
+
+
+def test_knowledge_graph_path_unreachable_and_validation(client):
+    first = client.post("/internal/knowledge/nodes", headers=auth(),
+                        json={"node_type": "decision", "label": "isolated A", "external_ref": "isolated-a"})
+    second = client.post("/internal/knowledge/nodes", headers=auth(),
+                         json={"node_type": "task", "label": "isolated B", "external_ref": "isolated-b"})
+    a, b = first.json()["node"]["node_id"], second.json()["node"]["node_id"]
+    response = client.get(f"/internal/knowledge/path?start_node_id={a}&target_node_id={b}", headers=auth())
+    assert response.status_code == 200 and response.json()["found"] is False
+    invalid = client.get(f"/internal/knowledge/path?start_node_id={a}&target_node_id={b}&max_depth=11",
+                         headers=auth())
+    assert invalid.status_code == 422

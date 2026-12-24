@@ -1781,3 +1781,15 @@ def traverse_knowledge(node_id: str, depth: int = 2, max_nodes: int = 100) -> di
     if result is None:
         raise HTTPException(status_code=404, detail="Knowledge node not found")
     return result
+
+
+@app.get("/internal/knowledge/path", dependencies=[Depends(require_token)])
+def knowledge_path(start_node_id: str, target_node_id: str, max_depth: int = 5) -> dict[str, object]:
+    if not start_node_id or len(start_node_id) > 100 or not target_node_id or len(target_node_id) > 100:
+        raise HTTPException(status_code=422, detail="Node IDs must be 1–100 characters")
+    if max_depth < 1 or max_depth > 10:
+        raise HTTPException(status_code=422, detail="max_depth must be between 1 and 10")
+    result = storage.find_knowledge_path(start_node_id, target_node_id, max_depth)
+    if result is None:
+        raise HTTPException(status_code=404, detail="Start or target knowledge node not found")
+    return result

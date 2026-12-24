@@ -1231,3 +1231,86 @@ def traverse_knowledge_graph(start_node_id, depth=2, max_nodes=100):
     return {"start_node_id": start_node_id, "depth": bounded_depth,
             "nodes": list(nodes.values()), "edges": list(edges.values()),
             "truncated": truncated, "traversal": "undirected"}
+
+
+def find_knowledge_path(start_node_id, target_node_id, max_depth=5):
+    bounded_depth = max(1, min(int(max_depth), 10))
+    with connect() as db:
+        rows = _execute(db, """SELECT node_id, node_type, label, external_ref, metadata_json, created_at
+            FROM knowledge_nodes WHERE node_id IN (?, ?)""",
+            (start_node_id, target_node_id)).fetchall()
+        known = {row["node_id"]: row for row in rows}
+        if start_node_id not in known or target_node_id not in known:
+            return None
+        if start_node_id == target_node_id:
+            row = known[start_node_id]
+            node = dict(row)
+            node["metadata"] = json.loads(node.pop("metadata_json"))
+            return {"found": True, "path_length": 0, "nodes": [node], "edges": []}
+        frontier = [start_node_id]
+        visited = {start_node_id}
+        parent = {}
+        found = False
+        for _ in range(bounded_depth):
+            next_frontier = []
+            for current in frontier:
+                adjacent = _execute(db, """SELECT e.edge_id, e.source_node_id, e.target_node_id,
+                    e.relation_type, e.metadata_json, e.created_at,
+                    n.node_id AS neighbor_id, n.node_type AS neighbor_type,
+                    n.label AS neighbor_label, n.external_ref AS neighbor_external_ref,
+                    n.metadata_json AS neighbor_metadata_json, n.created_at AS neighbor_created_at
+                    FROM knowledge_edges e
+                    JOIN knowledge_nodes n ON n.node_id = CASE
+                        WHEN e.source_node_id = ? THEN e.target_node_id ELSE e.source_node_id END
+                    WHERE e.source_node_id = ? OR e.target_node_id = ?
+                    ORDER BY e.edge_id""", (current, current, current)).fetchall()
+                for edge in adjacent:
+                    neighbor = edge["neighbor_id"]
+                    if neighbor in visited:
+                        continue
+                    visited.add(neighbor)
+                    parent[neighbor] = (current, dict(edge))
+                    if neighbor not in known:
+                        known[neighbor] = {
+                            "node_id": neighbor, "node_type": edge["neighbor_type"],
+                            "label": edge["neighbor_label"], "external_ref": edge["neighbor_external_ref"],
+                            "metadata_json": edge["neighbor_metadata_json"],
+                            "created_at": edge["neighbor_created_at"],
+                        }
+                    if neighbor == target_node_id:
+                        found = True
+                        break
+                    next_frontier.append(neighbor)
+                if found:
+                    break
+            if found:
+                break
+            frontier = next_frontier
+            if not frontier:
+                break
+    if not found:
+        return {"found": False, "path_length": None, "nodes": [], "edges": []}
+    node_ids = [target_node_id]
+    path_edges = []
+    cursor = target_node_id
+    while cursor != start_node_id:
+        previous, edge = parent[cursor]
+        path_edges.append(edge)
+        node_ids.append(previous)
+        cursor = previous
+    node_ids.reverse()
+    path_edges.reverse()
+    path_nodes = []
+    for node_id in node_ids:
+        node = dict(known[node_id])
+        node["metadata"] = json.loads(node.pop("metadata_json"))
+        path_nodes.append(node)
+    clean_edges = []
+    for edge in path_edges:
+        edge["metadata"] = json.loads(edge.pop("metadata_json"))
+        for key in ("neighbor_id", "neighbor_type", "neighbor_label", "neighbor_external_ref",
+                    "neighbor_metadata_json", "neighbor_created_at"):
+            edge.pop(key, None)
+        clean_edges.append(edge)
+    return {"found": True, "path_length": len(clean_edges),
+            "nodes": path_nodes, "edges": clean_edges, "traversal": "undirected"}
