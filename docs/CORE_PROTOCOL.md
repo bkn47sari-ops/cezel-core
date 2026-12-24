@@ -436,3 +436,19 @@ identical content and decision IDs.
 ## Consensus evaluation history
 
 Consensus evaluations are stored in the `consensus_evaluations` table. The evaluation identity is a SHA-256 digest of the decision ID and sorted ballot message IDs, so submitting the same set of acknowledged ballots again returns the same stored evaluation rather than creating a duplicate. AI-1 can inspect saved evaluations with `GET /internal/consensus/{decision_id}/history`; this endpoint requires the admin bearer token. History is an audit record of the deterministic vote, not proof that the selected decision is correct. A different set of ballots creates a separate evaluation.
+
+
+## Decision Memory v1
+
+Migration 15 adds append-only human outcome reviews linked to a specific saved
+consensus evaluation. Administrators can record an outcome
+(`successful`, `unsuccessful`, `mixed`, or `unknown`) and a bounded summary
+through `POST /internal/consensus/{decision_id}/history/{evaluation_id}/reviews`.
+Reviews can be read through the matching GET endpoint. The original vote and
+evaluation remain unchanged; multiple reviews preserve the chronology of later
+assessments.
+
+These records are decision-history context, not automatic training data.
+An outcome label is a human-entered assessment and does not prove factual
+correctness, causation, or that the original consensus was sound. The system
+does not automatically modify models, prompts, code, or future decisions.

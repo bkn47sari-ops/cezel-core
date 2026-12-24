@@ -193,6 +193,17 @@ def _migration_plan() -> dict[int, tuple[str, ...]]:
             )""",
             "CREATE INDEX IF NOT EXISTS idx_consensus_evaluations_decision ON consensus_evaluations(decision_id, created_at)",
         ),
+        15: (
+            """CREATE TABLE IF NOT EXISTS decision_reviews (
+                review_id TEXT PRIMARY KEY,
+                evaluation_id TEXT NOT NULL REFERENCES consensus_evaluations(evaluation_id) ON DELETE CASCADE,
+                outcome TEXT NOT NULL CHECK (outcome IN ('successful', 'unsuccessful', 'mixed', 'unknown')),
+                summary TEXT NOT NULL,
+                reviewer_scope TEXT NOT NULL,
+                created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+            )""",
+            "CREATE INDEX IF NOT EXISTS idx_decision_reviews_evaluation ON decision_reviews(evaluation_id, created_at)",
+        ),
     }
 
 
@@ -995,6 +1006,46 @@ def save_consensus_evaluation(
     item["ballot_message_ids"] = json.loads(item.pop("ballot_message_ids_json"))
     item["consensus"] = json.loads(item.pop("result_json"))
     return item, created
+
+
+
+def create_decision_review(
+    review_id: str,
+    evaluation_id: str,
+    outcome: str,
+    summary: str,
+    reviewer_scope: str,
+) -> dict[str, Any] | None:
+    with connect() as db:
+        cursor = _execute(
+            db,
+            """INSERT INTO decision_reviews
+               (review_id, evaluation_id, outcome, summary, reviewer_scope)
+               VALUES (?, ?, ?, ?, ?)
+               ON CONFLICT(review_id) DO NOTHING""",
+            (review_id, evaluation_id, outcome, summary, reviewer_scope),
+        )
+        if cursor.rowcount == 0:
+            return None
+        row = _execute(
+            db,
+            """SELECT review_id, evaluation_id, outcome, summary, reviewer_scope, created_at
+               FROM decision_reviews WHERE review_id = ?""",
+            (review_id,),
+        ).fetchone()
+    return _row_dict(row)
+
+
+def list_decision_reviews(evaluation_id: str) -> list[dict[str, Any]]:
+    with connect() as db:
+        rows = _execute(
+            db,
+            """SELECT review_id, evaluation_id, outcome, summary, reviewer_scope, created_at
+               FROM decision_reviews WHERE evaluation_id = ?
+               ORDER BY created_at ASC, review_id ASC""",
+            (evaluation_id,),
+        ).fetchall()
+    return [dict(row) for row in rows]
 
 
 def list_consensus_evaluations(decision_id: str, limit: int = 50) -> list[dict[str, Any]]:

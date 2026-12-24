@@ -112,6 +112,11 @@ class ConsensusBallotRequest(BaseModel):
 class ConsensusEvaluationRequest(BaseModel):
     ballot_message_ids: list[str] = Field(min_length=2, max_length=3)
 
+class DecisionOutcomeReviewRequest(BaseModel):
+    outcome: Literal["successful", "unsuccessful", "mixed", "unknown"]
+    summary: str = Field(min_length=1, max_length=2000)
+
+
 
 class ResearchTechnicalReviewRequest(BaseModel):
     report: dict[str, object]
@@ -1396,6 +1401,57 @@ def get_consensus_history(
     return {
         "decision_id": decision_id,
         "evaluations": storage.list_consensus_evaluations(decision_id, limit),
+    }
+
+
+
+@app.post("/internal/consensus/{decision_id}/history/{evaluation_id}/reviews")
+def add_decision_outcome_review(
+    decision_id: str,
+    evaluation_id: str,
+    request: DecisionOutcomeReviewRequest,
+    authorization: str | None = Header(default=None),
+) -> dict[str, object]:
+    require_token(authorization)
+    if not decision_id or len(decision_id) > 120:
+        raise HTTPException(status_code=422, detail="Decision ID must be 1–120 characters")
+    if not evaluation_id or len(evaluation_id) > 128:
+        raise HTTPException(status_code=422, detail="Evaluation ID is invalid")
+    evaluations = storage.list_consensus_evaluations(decision_id, 100)
+    if not any(item["evaluation_id"] == evaluation_id for item in evaluations):
+        raise HTTPException(status_code=404, detail="Consensus evaluation not found")
+    review_id = str(uuid.uuid4())
+    saved = storage.create_decision_review(
+        review_id, evaluation_id, request.outcome, request.summary.strip(),
+        _core_actor_scope("AI-1", authorization) if _matches_token(
+            authorization, os.getenv("CEZEL_AI_1_TOKEN", "")
+        ) else "admin",
+    )
+    if saved is None:
+        raise HTTPException(status_code=409, detail="Decision review could not be created")
+    storage.record_audit_event(
+        "consensus.outcome_review_added", "admin", "AI-1", evaluation_id
+    )
+    return {"review": saved, "factual_accuracy_verified": False}
+
+
+@app.get("/internal/consensus/{decision_id}/history/{evaluation_id}/reviews")
+def get_decision_outcome_reviews(
+    decision_id: str,
+    evaluation_id: str,
+    authorization: str | None = Header(default=None),
+) -> dict[str, object]:
+    require_token(authorization)
+    if not decision_id or len(decision_id) > 120:
+        raise HTTPException(status_code=422, detail="Decision ID is invalid")
+    evaluations = storage.list_consensus_evaluations(decision_id, 100)
+    if not any(item["evaluation_id"] == evaluation_id for item in evaluations):
+        raise HTTPException(status_code=404, detail="Consensus evaluation not found")
+    return {
+        "decision_id": decision_id,
+        "evaluation_id": evaluation_id,
+        "reviews": storage.list_decision_reviews(evaluation_id),
+        "factual_accuracy_verified": False,
     }
 
 

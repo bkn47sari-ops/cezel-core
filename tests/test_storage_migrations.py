@@ -17,7 +17,7 @@ def test_migrations_are_recorded_and_idempotent(tmp_path, monkeypatch):
             ).fetchall()
         ]
 
-    assert versions == [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14]
+    assert versions == [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15]
     assert storage.get_memory("AI-1", "migration-check")["content"] == saved["content"]
 
 
@@ -45,3 +45,24 @@ def test_consensus_evaluation_storage_is_idempotent_and_listable(tmp_path, monke
     assert first["consensus"] == result
     assert second["evaluation_id"] == "evaluation-1"
     assert storage.list_consensus_evaluations("release-42")[0]["consensus"] == result
+
+
+def test_decision_reviews_are_append_only_and_scoped(tmp_path, monkeypatch):
+    monkeypatch.setattr(storage, "DATABASE_URL", "")
+    monkeypatch.setattr(storage, "DB_PATH", str(tmp_path / "decision-review.db"))
+    storage.initialize()
+    storage.save_consensus_evaluation(
+        "eval-1", "decision-1", ["b1", "b2"],
+        {"status": "consensus", "decision": "approve", "verified": False},
+    )
+    first = storage.create_decision_review(
+        "review-1", "eval-1", "mixed", "Some targets were met.", "admin"
+    )
+    second = storage.create_decision_review(
+        "review-2", "eval-1", "successful", "Follow-up completed.", "admin"
+    )
+    assert first["outcome"] == "mixed"
+    assert [r["review_id"] for r in storage.list_decision_reviews("eval-1")] == [
+        "review-1", "review-2"
+    ]
+    assert storage.list_decision_reviews("missing") == []

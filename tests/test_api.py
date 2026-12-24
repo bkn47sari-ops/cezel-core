@@ -2145,3 +2145,41 @@ def test_consensus_evaluation_is_persisted_and_idempotent(client, monkeypatch):
     assert again.status_code == 200
     assert response.json()["evaluation_id"] == again.json()["evaluation_id"]
     assert again.json()["idempotent"] is True
+
+
+def test_decision_outcome_review_requires_admin_and_known_evaluation(client, monkeypatch):
+    monkeypatch.setenv("CEZEL_ADMIN_TOKEN", "admin-secret")
+    monkeypatch.setattr(storage, "list_consensus_evaluations", lambda decision_id, limit=50: [
+        {"evaluation_id": "eval-1"}
+    ])
+    saved = {}
+    def create(review_id, evaluation_id, outcome, summary, reviewer_scope):
+        saved.update(review_id=review_id, evaluation_id=evaluation_id, outcome=outcome,
+                     summary=summary, reviewer_scope=reviewer_scope)
+        return dict(saved)
+    monkeypatch.setattr(storage, "create_decision_review", create)
+    monkeypatch.setattr(storage, "record_audit_event", lambda *args: None)
+    denied = client.post(
+        "/internal/consensus/decision-1/history/eval-1/reviews",
+        json={"outcome": "successful", "summary": "Outcome confirmed."},
+    )
+    assert denied.status_code == 401
+    response = client.post(
+        "/internal/consensus/decision-1/history/eval-1/reviews",
+        headers={"Authorization": "Bearer admin-secret"},
+        json={"outcome": "successful", "summary": "Outcome confirmed."},
+    )
+    assert response.status_code == 200
+    assert response.json()["review"]["outcome"] == "successful"
+    assert response.json()["factual_accuracy_verified"] is False
+
+
+def test_decision_outcome_review_rejects_unknown_evaluation(client, monkeypatch):
+    monkeypatch.setenv("CEZEL_ADMIN_TOKEN", "admin-secret")
+    monkeypatch.setattr(storage, "list_consensus_evaluations", lambda *args: [])
+    response = client.post(
+        "/internal/consensus/decision-1/history/missing/reviews",
+        headers={"Authorization": "Bearer admin-secret"},
+        json={"outcome": "successful", "summary": "Outcome confirmed."},
+    )
+    assert response.status_code == 404
