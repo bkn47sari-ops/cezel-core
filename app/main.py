@@ -9,7 +9,7 @@ from fastapi import Depends, FastAPI, Header, HTTPException
 from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field
 
-from app import aggregation, inference, intelligence, orchestrator, self_evaluation, storage, validation
+from app import adaptive_improvement, aggregation, inference, intelligence, orchestrator, self_evaluation, storage, validation
 
 Core = Literal["AI-1", "AI-2", "AI-3"]
 
@@ -185,6 +185,32 @@ def validate_core_output(
         report["status"],
     )
     return report
+
+
+@app.post("/internal/adaptive-improvement/{core}/result")
+def adaptive_improvement_review(
+    core: Core,
+    result: dict[str, object],
+    authorization: str | None = Header(default=None),
+) -> dict[str, object]:
+    require_core_token(core, authorization)
+    try:
+        evaluation = self_evaluation.evaluate_core_result(core, result)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc))
+    failed_patterns = [
+        item["name"] for item in evaluation["dimensions"]
+        if not item["passed"]
+    ]
+    counts = storage.record_improvement_observations(core, failed_patterns)
+    report = adaptive_improvement.build_improvement_report(core, evaluation, counts)
+    storage.record_audit_event(
+        "core.adaptive_improvement_reviewed",
+        _core_actor_scope(core, authorization),
+        core,
+        str(len(failed_patterns)),
+    )
+    return {"evaluation": evaluation, "improvement": report}
 
 
 @app.post("/internal/self-evaluation/{core}/result")
