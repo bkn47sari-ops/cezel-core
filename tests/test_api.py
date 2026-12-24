@@ -1569,6 +1569,13 @@ def test_research_claim_assessment_api_links_claim_to_stored_source(client, monk
     assert assessment["support_status"] == "textual_value_match"
     assert assessment["verified"] is False
 
+    detail = client.get(
+        f"/internal/research/evidence/{evidence_id}",
+        headers=headers,
+    )
+    assert detail.status_code == 200
+    assert detail.json()["evidence"]["claim_evidence"][0]["support_status"] == "textual_value_match"
+
     wrong = client.post(
         f"/internal/research/evidence/{evidence_id}/assess-claim",
         headers=headers,
