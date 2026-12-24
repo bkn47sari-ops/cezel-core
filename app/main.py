@@ -108,6 +108,10 @@ class ResearchTechnicalReviewRequest(BaseModel):
     report: dict[str, object]
 
 
+class ResearchTechnicalReviewReturnRequest(BaseModel):
+    report: dict[str, object]
+
+
 class ResearchClaimEvidenceRequest(BaseModel):
     claim_key: str = Field(min_length=1, max_length=200)
     excerpt: str = Field(min_length=1, max_length=1000)
@@ -1223,6 +1227,68 @@ def technical_review_research_report(
         result["status"],
     )
     return {"technical_review": result}
+
+
+@app.post("/internal/research/claims/{claim_key}/technical-review/return-to-ai3")
+def return_ai2_technical_review_to_ai3(
+    claim_key: str,
+    request: ResearchTechnicalReviewReturnRequest,
+    authorization: str | None = Header(default=None),
+) -> dict[str, object]:
+    require_core_token("AI-2", authorization)
+    if len(claim_key) > 200:
+        raise HTTPException(status_code=422, detail="Claim key is too long")
+    serialized = json.dumps(request.report, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
+    if len(serialized.encode("utf-8")) > 65536:
+        raise HTTPException(status_code=413, detail="Research report exceeds 64 KiB")
+    review = research_technical_review.review_report(request.report, claim_key)
+    report_hash = hashlib.sha256(serialized.encode("utf-8")).hexdigest()
+    payload = {
+        "message_type": "research_ai2_technical_review_result",
+        "protocol_version": 1,
+        "claim_key": claim_key,
+        "report_sha256": report_hash,
+        "evidence_count": request.report.get("evidence_count"),
+        "review_count": request.report.get("review_count"),
+        "technical_review": review,
+        "verified": False,
+        "review_contract": {
+            "reviewer": "AI-2",
+            "scope": "structural_and_protocol_checks_only",
+            "factual_accuracy_assessed": False,
+            "recipient_action": "AI-3 should address structural findings; a passed review is not factual approval.",
+        },
+    }
+    if len(json.dumps(payload, ensure_ascii=False).encode("utf-8")) > 16384:
+        raise HTTPException(status_code=413, detail="Technical review return exceeds 16 KiB")
+    message_id = str(uuid.uuid5(uuid.NAMESPACE_URL, f"cezel-ai2-review:{claim_key}:{report_hash}"))
+    existing = storage.get_core_message(message_id)
+    if existing is not None:
+        if (existing["sender_core"] != "AI-2" or existing["recipient_core"] != "AI-3"
+                or existing["payload"].get("report_sha256") != report_hash):
+            raise HTTPException(status_code=409, detail="Technical review message identity conflict")
+        message = existing
+        created = False
+    else:
+        message = storage.create_core_message(
+            message_id=message_id, sender_core="AI-2", recipient_core="AI-3", payload=payload,
+        )
+        created = True
+    if created:
+        storage.record_audit_event(
+            "research.ai2_technical_review_returned",
+            _core_actor_scope("AI-2", authorization),
+            "AI-3",
+            review["status"],
+        )
+    return {
+        "message": message,
+        "delivery": "pending_acknowledgement" if message["status"] == "pending" else "acknowledged",
+        "technical_review": review,
+        "verified": False,
+        "idempotent": not created,
+        "note": "AI-3 must read the result using its own credential; no AI model was called.",
+    }
 
 
 @app.post("/internal/research/claims/{claim_key}/contextual-analysis")
