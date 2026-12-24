@@ -2111,7 +2111,7 @@ def test_consensus_evaluation_requires_acknowledged_ballots(client, monkeypatch)
 def test_consensus_evaluation_is_persisted_and_idempotent(client, monkeypatch):
     monkeypatch.setenv("CEZEL_AI_1_TOKEN", "ai-one-secret")
     messages = {
-        "ballot-a": {"sender_core": "AI-1", "recipient_core": "AI-1", "status": "acknowledged",
+        "ballot-a": {"sender_core": "AI-1", "recipient_core": "AI-2", "status": "acknowledged",
             "payload": {"message_type": "consensus_ballot", "decision_id": "release-99",
                         "decision": "approve", "verified": False}},
         "ballot-b": {"sender_core": "AI-2", "recipient_core": "AI-1", "status": "acknowledged",
