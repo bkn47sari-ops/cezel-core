@@ -5,6 +5,7 @@ CEZEL AI Evolution: the private-first API foundation for the CEZEL AI ecosystem.
 ## Current capabilities
 
 - FastAPI service with a public `/health` endpoint.
+- Browser-based administration dashboard at `/admin`; the page shell is public, but all data requests require the administrator bearer token.
 - Bearer-token protected internal endpoints.
 - Separate AI-1, AI-2, and AI-3 memory credentials, with administrator override.
 - Separate memory namespaces for AI-1, AI-2, and AI-3.
@@ -40,8 +41,8 @@ A deployment manifest remains intentionally absent until durable database suppor
 ## Planned production work
 
 1. Expand schema migrations into an ordered migration runner and add migration tests.
-2. Add a protected web administration panel.
-3. Complete CI verification and a live PostgreSQL deployment test.
+2. Add write controls and audit history to the administration panel after security review.
+3. Complete CI verification for the latest commit and a live PostgreSQL deployment test.
 4. Add audit logging, token rotation guidance, and production security review.
 5. Connect an approved inference backend only after security and privacy review.
 
