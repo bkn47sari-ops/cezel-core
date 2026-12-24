@@ -79,3 +79,43 @@ def test_worker_rejects_non_object_executor_result():
     assert responses == [
         "/internal/worker/task-2/fail",
     ]
+
+
+def test_worker_acknowledges_cancellation_from_heartbeat():
+    import threading
+
+    paths = []
+
+    def handler(request):
+        paths.append(request.url.path)
+        if request.url.path.endswith("/heartbeat"):
+            return httpx.Response(200, json={"cancel_requested": True})
+        if request.url.path.endswith("/cancelled"):
+            return httpx.Response(200, json={"task": {"status": "cancelled"}})
+        return httpx.Response(200, json={})
+
+    client = httpx.Client(base_url="https://cezel.invalid", transport=httpx.MockTransport(handler))
+    executor_stopped = threading.Event()
+
+    def executor(task, cancel_event):
+        assert cancel_event.wait(1.0)
+        executor_stopped.set()
+        return {"should_not_be_submitted": True}
+
+    worker = Worker(
+        "https://cezel.invalid",
+        "test-worker",
+        "test-token",
+        executor,
+        heartbeat_seconds=0.01,
+        client=client,
+    )
+    try:
+        worker.process({"task_id": "task-cancel"})
+    finally:
+        worker.close()
+        client.close()
+
+    assert executor_stopped.is_set()
+    assert "/internal/worker/task-cancel/cancelled" in paths
+    assert "/internal/worker/task-cancel/complete" not in paths
