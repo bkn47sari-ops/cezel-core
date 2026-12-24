@@ -35,3 +35,7 @@ No AI core may silently modify production code, credentials, access controls, or
 
 ## Current implementation status
 This document records the intended architecture. It is not evidence that model training, inference, persistent memory, or production deployment has been completed.
+
+## Core operating protocol
+
+The intended task, delegation, result, and authority boundaries are specified in [CEZEL Core Protocol v1](CORE_PROTOCOL.md). That protocol is a design specification; an orchestrator and core-to-core execution runtime are not implemented yet.
