@@ -2292,3 +2292,36 @@ def test_knowledge_sync_rejects_missing_research_evidence(client, monkeypatch):
     monkeypatch.setattr(storage, "get_research_evidence", lambda _id: None)
     response = client.post("/internal/knowledge/sync/research-evidence/not-found", headers=auth())
     assert response.status_code == 404
+
+
+def test_knowledge_graph_multi_hop_traversal(client):
+    nodes = []
+    for kind, ref in [("decision", "walk-decision"), ("consensus_evaluation", "walk-eval"),
+                      ("evidence", "walk-evidence"), ("research_claim", "walk-claim")]:
+        response = client.post("/internal/knowledge/nodes", headers=auth(),
+                               json={"node_type": kind, "label": ref, "external_ref": ref})
+        assert response.status_code == 200
+        nodes.append(response.json()["node"]["node_id"])
+    for source, target, relation in [
+        (nodes[0], nodes[1], "produced"),
+        (nodes[1], nodes[2], "references"),
+        (nodes[2], nodes[3], "supports"),
+    ]:
+        response = client.post("/internal/knowledge/edges", headers=auth(),
+                               json={"source_node_id": source, "target_node_id": target,
+                                     "relation_type": relation})
+        assert response.status_code == 200
+    result = client.get(f"/internal/knowledge/nodes/{nodes[0]}/traverse?depth=2", headers=auth())
+    assert result.status_code == 200
+    body = result.json()
+    assert len(body["nodes"]) == 3
+    assert len(body["edges"]) == 2
+    assert [node["depth"] for node in body["nodes"]] == [0, 1, 2]
+    assert body["truncated"] is False
+
+
+def test_knowledge_graph_traversal_bounds_and_missing_node(client):
+    invalid = client.get("/internal/knowledge/nodes/missing/traverse?depth=6", headers=auth())
+    assert invalid.status_code == 422
+    missing = client.get("/internal/knowledge/nodes/missing/traverse", headers=auth())
+    assert missing.status_code == 404

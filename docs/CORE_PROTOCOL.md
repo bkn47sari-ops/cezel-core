@@ -495,3 +495,15 @@ a decision node and evaluation nodes and connects them with `produced` edges.
 Both synchronization operations use deterministic identifiers and can be
 repeated without duplicating nodes or edges. They require administrator
 authentication, are audited, and do not call a model.
+
+
+### Knowledge Graph v3: bounded multi-hop traversal
+
+Administrators can traverse a graph from a starting node with
+`GET /internal/knowledge/nodes/{node_id}/traverse?depth=2&max_nodes=100`.
+Traversal is breadth-first and undirected across stored edges. Each returned
+node includes its shortest discovered depth; edges are returned once.
+Depth is limited to 1–5 and the node budget to 1–200. If the budget is
+exhausted, `truncated` is true. This is structural path discovery only:
+it does not infer meaning, rank evidence, resolve contradictions, or verify
+the facts represented by nodes and edges.

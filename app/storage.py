@@ -1167,3 +1167,67 @@ def get_knowledge_node_by_external_ref(node_type, external_ref):
     item = dict(row)
     item["metadata"] = json.loads(item.pop("metadata_json"))
     return item
+
+
+def traverse_knowledge_graph(start_node_id, depth=2, max_nodes=100):
+    bounded_depth = max(1, min(int(depth), 5))
+    bounded_nodes = max(1, min(int(max_nodes), 200))
+    with connect() as db:
+        start = _execute(db, """SELECT node_id, node_type, label, external_ref, metadata_json, created_at
+            FROM knowledge_nodes WHERE node_id = ?""", (start_node_id,)).fetchone()
+        if start is None:
+            return None
+        def unpack_node(row, level):
+            item = dict(row)
+            item["metadata"] = json.loads(item.pop("metadata_json"))
+            item["depth"] = level
+            return item
+        nodes = {start_node_id: unpack_node(start, 0)}
+        edges = {}
+        frontier = [start_node_id]
+        truncated = False
+        for level in range(1, bounded_depth + 1):
+            next_frontier = []
+            for current_id in frontier:
+                remaining = bounded_nodes - len(nodes)
+                if remaining <= 0:
+                    truncated = True
+                    break
+                rows = _execute(db, """SELECT e.edge_id, e.source_node_id, e.target_node_id,
+                    e.relation_type, e.metadata_json, e.created_at,
+                    n.node_id AS neighbor_id, n.node_type AS neighbor_type, n.label AS neighbor_label,
+                    n.external_ref AS neighbor_external_ref, n.metadata_json AS neighbor_metadata_json,
+                    n.created_at AS neighbor_created_at
+                    FROM knowledge_edges e
+                    JOIN knowledge_nodes n ON n.node_id = CASE
+                        WHEN e.source_node_id = ? THEN e.target_node_id ELSE e.source_node_id END
+                    WHERE e.source_node_id = ? OR e.target_node_id = ?
+                    ORDER BY e.edge_id LIMIT ?""",
+                    (current_id, current_id, current_id, bounded_nodes + 1)).fetchall()
+                for row in rows:
+                    edge = {key: row[key] for key in
+                            ("edge_id", "source_node_id", "target_node_id", "relation_type", "created_at")}
+                    edge["metadata"] = json.loads(row["metadata_json"])
+                    edges[edge["edge_id"]] = edge
+                    neighbor_id = row["neighbor_id"]
+                    if neighbor_id not in nodes:
+                        if len(nodes) >= bounded_nodes:
+                            truncated = True
+                            continue
+                        neighbor = {
+                            "node_id": neighbor_id, "node_type": row["neighbor_type"],
+                            "label": row["neighbor_label"], "external_ref": row["neighbor_external_ref"],
+                            "metadata": json.loads(row["neighbor_metadata_json"]),
+                            "created_at": row["neighbor_created_at"], "depth": level,
+                        }
+                        nodes[neighbor_id] = neighbor
+                        next_frontier.append(neighbor_id)
+                if len(nodes) >= bounded_nodes:
+                    truncated = True
+                    break
+            frontier = next_frontier
+            if not frontier or len(nodes) >= bounded_nodes:
+                break
+    return {"start_node_id": start_node_id, "depth": bounded_depth,
+            "nodes": list(nodes.values()), "edges": list(edges.values()),
+            "truncated": truncated, "traversal": "undirected"}

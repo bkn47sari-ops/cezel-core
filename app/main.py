@@ -1769,3 +1769,15 @@ def sync_consensus_to_knowledge(decision_id: str, limit: int = 100) -> dict[str,
             "created_nodes": created_nodes, "created_edges": created_edges,
             "idempotent": created_nodes == 0 and created_edges == 0,
             "verified": False}
+
+
+@app.get("/internal/knowledge/nodes/{node_id}/traverse", dependencies=[Depends(require_token)])
+def traverse_knowledge(node_id: str, depth: int = 2, max_nodes: int = 100) -> dict[str, object]:
+    if depth < 1 or depth > 5:
+        raise HTTPException(status_code=422, detail="Depth must be between 1 and 5")
+    if max_nodes < 1 or max_nodes > 200:
+        raise HTTPException(status_code=422, detail="max_nodes must be between 1 and 200")
+    result = storage.traverse_knowledge_graph(node_id, depth, max_nodes)
+    if result is None:
+        raise HTTPException(status_code=404, detail="Knowledge node not found")
+    return result
