@@ -76,6 +76,13 @@ def require_core_token(core: Core, authorization: str | None) -> None:
     raise HTTPException(status_code=401, detail="Invalid token for requested AI core")
 
 
+def _core_actor_scope(core: Core, authorization: str | None) -> str:
+    admin_token = os.getenv("CEZEL_API_TOKEN", "")
+    if _matches_token(authorization, admin_token):
+        return "admin"
+    return core
+
+
 @app.get("/admin", include_in_schema=False)
 def admin_panel() -> FileResponse:
     panel_path = Path(__file__).parent / "static" / "admin.html"
@@ -117,7 +124,9 @@ def read_memories(core: Core, authorization: str | None = Header(default=None)) 
 @app.put("/internal/memory")
 def write_memory(request: MemoryWrite, authorization: str | None = Header(default=None)) -> dict[str, object]:
     require_core_token(request.core, authorization)
-    return {"core": request.core, "memory": storage.save_memory(request.core, request.key, request.content)}
+    memory = storage.save_memory(request.core, request.key, request.content)
+    storage.record_audit_event("memory.write", _core_actor_scope(request.core, authorization), request.core, request.key)
+    return {"core": request.core, "memory": memory}
 
 
 @app.delete("/internal/memory/{core}/{key}")
@@ -125,12 +134,14 @@ def remove_memory(core: Core, key: str, authorization: str | None = Header(defau
     require_core_token(core, authorization)
     if not storage.delete_memory(core, key):
         raise HTTPException(status_code=404, detail="Memory not found")
+    storage.record_audit_event("memory.delete", _core_actor_scope(core, authorization), core, key)
     return {"deleted": True, "core": core, "key": key}
 
 
 @app.post("/internal/evolution/proposals", dependencies=[Depends(require_token)])
 def submit_proposal(request: ProposalWrite) -> dict[str, object]:
     proposal = storage.create_proposal(request.core, request.title, request.description)
+    storage.record_audit_event("proposal.create", "admin", request.core, str(proposal["id"]))
     return {"proposal": proposal, "message": "Pending human review; no code was changed."}
 
 
@@ -144,4 +155,11 @@ def review_evolution_proposal(proposal_id: int, request: ProposalReview) -> dict
     proposal = storage.review_proposal(proposal_id, request.decision)
     if proposal is None:
         raise HTTPException(status_code=404, detail="Pending proposal not found")
+    storage.record_audit_event("proposal.review", "admin", proposal["core"], str(proposal_id))
     return {"proposal": proposal, "message": "Review recorded. Approval does not execute or deploy code."}
+
+
+
+@app.get("/internal/audit", dependencies=[Depends(require_token)])
+def get_audit_events(limit: int = 100) -> dict[str, object]:
+    return {"events": storage.list_audit_events(limit)}
