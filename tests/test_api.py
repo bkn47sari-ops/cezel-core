@@ -218,3 +218,9 @@ def test_core_scoped_memory_write_is_audited_as_core_actor(client, monkeypatch):
     events = client.get("/internal/audit", headers=auth()).json()["events"]
     assert events[0]["actor_scope"] == "AI-1"
     assert events[0]["resource_key"] == "core-audit"
+
+
+def test_readiness_endpoint_checks_database(client):
+    response = client.get("/ready")
+    assert response.status_code == 200
+    assert response.json() == {"status": "ready", "database": "available"}
