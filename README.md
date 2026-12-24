@@ -55,7 +55,7 @@ pytest -q
 
 GitHub Actions runs the test suite on pushes and pull requests targeting `main`.
 
-## Deployment status
+## Research Intelligence v2\n\nThe claim comparison endpoint reports exact source hostnames and repeated-host counts. Pages on the same hostname are not counted as distinct hosts. Different hostnames are only a diversity signal: they do not prove different ownership, editorial independence, or factual accuracy.\n\n## Deployment status
 
 **Not production-ready and not currently deployed.** The storage adapter now supports SQLite for local development and PostgreSQL through `CEZEL_DATABASE_URL`. Set the full PostgreSQL connection URL as a hosting-provider secret. SQLite remains the fallback when that variable is empty. PostgreSQL support, an initial schema-version marker, and backup/restore instructions are present. CI and a live database integration test must pass before production use.
 
