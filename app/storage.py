@@ -380,6 +380,21 @@ def list_tasks(status: str | None = None, limit: int = 100) -> list[dict[str, An
 
 
 
+def list_tasks_for_plan(plan_id: str) -> list[dict[str, Any]]:
+    """Fetch every task belonging to a plan without the general list limit."""
+    marker = f"%orchestrator_plan_id={plan_id}%"
+    with connect() as db:
+        rows = _execute(
+            db,
+            """SELECT task_id, task_type, assigned_core, objective,
+                      constraints_json, status, created_at, worker_id,
+                      lease_expires_at, attempt_count, result_json, error_message, finished_at, cancel_requested
+               FROM tasks WHERE constraints_json LIKE ? ORDER BY created_at ASC""",
+            (marker,),
+        ).fetchall()
+    return [_task_dict(row) for row in rows]
+
+
 def transition_task(
     task_id: str,
     allowed_statuses: list[str],
