@@ -782,7 +782,7 @@ def get_research_evidence(evidence_id: str) -> dict[str, Any] | None:
             return None
         claims = _execute(
             db,
-            "SELECT claim_key, value_json FROM research_claims WHERE evidence_id = ? ORDER BY claim_key",
+            "SELECT claim_key, value_json, evidence_excerpt, support_status FROM research_claims WHERE evidence_id = ? ORDER BY claim_key",
             (evidence_id,),
         ).fetchall()
     result = dict(row)
