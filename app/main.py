@@ -46,13 +46,32 @@ class ProposalReview(BaseModel):
     decision: Literal["approved", "rejected"]
 
 
+def _matches_token(authorization: str | None, expected: str) -> bool:
+    scheme, _, supplied = (authorization or "").partition(" ")
+    return bool(
+        expected
+        and scheme.lower() == "bearer"
+        and supplied
+        and secrets.compare_digest(supplied, expected)
+    )
+
+
 def require_token(authorization: str | None = Header(default=None)) -> None:
     expected = os.getenv("CEZEL_API_TOKEN", "")
     if not expected:
         raise HTTPException(status_code=503, detail="API authentication is not configured")
-    scheme, _, supplied = (authorization or "").partition(" ")
-    if scheme.lower() != "bearer" or not supplied or not secrets.compare_digest(supplied, expected):
+    if not _matches_token(authorization, expected):
         raise HTTPException(status_code=401, detail="Invalid or missing bearer token")
+
+
+def require_core_token(core: Core, authorization: str | None) -> None:
+    admin_token = os.getenv("CEZEL_API_TOKEN", "")
+    core_token = os.getenv(f"CEZEL_{core.replace('-', '_')}_TOKEN", "")
+    if not admin_token and not core_token:
+        raise HTTPException(status_code=503, detail="Core authentication is not configured")
+    if _matches_token(authorization, core_token) or _matches_token(authorization, admin_token):
+        return
+    raise HTTPException(status_code=401, detail="Invalid token for requested AI core")
 
 
 @app.get("/health")
@@ -81,18 +100,21 @@ def chat(request: ChatRequest) -> dict[str, str]:
     )
 
 
-@app.get("/internal/memory/{core}", dependencies=[Depends(require_token)])
-def read_memories(core: Core) -> dict[str, object]:
+@app.get("/internal/memory/{core}")
+def read_memories(core: Core, authorization: str | None = Header(default=None)) -> dict[str, object]:
+    require_core_token(core, authorization)
     return {"core": core, "memories": storage.list_memories(core)}
 
 
-@app.put("/internal/memory", dependencies=[Depends(require_token)])
-def write_memory(request: MemoryWrite) -> dict[str, object]:
+@app.put("/internal/memory")
+def write_memory(request: MemoryWrite, authorization: str | None = Header(default=None)) -> dict[str, object]:
+    require_core_token(request.core, authorization)
     return {"core": request.core, "memory": storage.save_memory(request.core, request.key, request.content)}
 
 
-@app.delete("/internal/memory/{core}/{key}", dependencies=[Depends(require_token)])
-def remove_memory(core: Core, key: str) -> dict[str, object]:
+@app.delete("/internal/memory/{core}/{key}")
+def remove_memory(core: Core, key: str, authorization: str | None = Header(default=None)) -> dict[str, object]:
+    require_core_token(core, authorization)
     if not storage.delete_memory(core, key):
         raise HTTPException(status_code=404, detail="Memory not found")
     return {"deleted": True, "core": core, "key": key}
