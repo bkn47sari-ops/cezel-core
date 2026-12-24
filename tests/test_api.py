@@ -1872,3 +1872,64 @@ def test_ai3_report_synthesis_rejects_unacknowledged_review(client, monkeypatch)
         json={"review_message_ids": ["review-return-1"]},
     )
     assert response.status_code == 409
+
+
+
+def test_ai2_technical_review_accepts_structurally_valid_report(client, monkeypatch):
+    monkeypatch.setenv("CEZEL_AI_2_TOKEN", "ai-two-secret")
+    from app import storage
+    monkeypatch.setattr(storage, "record_audit_event", lambda *args: None)
+    report = {
+        "claim_key": "capacity", "evidence_count": 2, "review_count": 1,
+        "verified": False,
+        "independent_reviews": [{"review": {
+            "verified": False, "agreements": ["A"], "disagreements": [],
+            "unsupported_conclusions": [], "missing_context": [], "caveats": [],
+        }}],
+        "synthesis": {key: [] for key in (
+            "agreements", "disagreements", "unsupported_conclusions", "missing_context", "caveats"
+        )},
+        "source_independence": {"organizational_independence_verified": False},
+        "contradiction_analysis": {"verified": False, "winner": None, "semantic_analysis_performed": False},
+        "evidence_quality": {"factual_accuracy_verified": False},
+    }
+    response = client.post(
+        "/internal/research/claims/capacity/technical-review",
+        headers={"Authorization": "Bearer ai-two-secret"}, json={"report": report},
+    )
+    assert response.status_code == 200
+    result = response.json()["technical_review"]
+    assert result["status"] == "passed"
+    assert result["factual_accuracy_assessed"] is False
+    assert result["verified"] is False
+
+
+def test_ai2_technical_review_rejects_verification_claims_and_bad_review_types(client, monkeypatch):
+    monkeypatch.setenv("CEZEL_AI_2_TOKEN", "ai-two-secret")
+    report = {
+        "claim_key": "capacity", "evidence_count": 1, "review_count": 1,
+        "verified": True,
+        "independent_reviews": [{"review": {"verified": True, "agreements": "not-a-list"}}],
+        "synthesis": {key: [] for key in (
+            "agreements", "disagreements", "unsupported_conclusions", "missing_context", "caveats"
+        )},
+        "source_independence": {"organizational_independence_verified": True},
+        "contradiction_analysis": {"verified": True, "winner": "value", "semantic_analysis_performed": True},
+        "evidence_quality": {"factual_accuracy_verified": True},
+    }
+    response = client.post(
+        "/internal/research/claims/capacity/technical-review",
+        headers={"Authorization": "Bearer ai-two-secret"}, json={"report": report},
+    )
+    assert response.status_code == 200
+    result = response.json()["technical_review"]
+    assert result["status"] == "rejected"
+    assert "report_must_remain_unverified" in result["errors"]
+    assert "review_0_agreements_invalid" in result["errors"]
+
+
+def test_ai2_technical_review_requires_ai2_auth(client):
+    response = client.post(
+        "/internal/research/claims/capacity/technical-review", json={"report": {}}
+    )
+    assert response.status_code in (401, 503)
