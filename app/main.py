@@ -1918,6 +1918,41 @@ def create_knowledge_review_synthesis_snapshot(node_id: str) -> dict[str, object
     return {"snapshot": snapshot, "created": created, "idempotent": not created}
 
 
+@app.get("/internal/knowledge/nodes/{node_id}/review-synthesis/snapshots/{snapshot_id}/integrity", dependencies=[Depends(require_token)])
+def verify_knowledge_review_snapshot_integrity(node_id: str, snapshot_id: str) -> dict[str, object]:
+    summary = storage.summarize_knowledge_conflicts(node_id, 100)
+    if summary is None:
+        raise HTTPException(status_code=404, detail="Knowledge node not found")
+    if summary["node"]["node_type"] != "research_claim":
+        raise HTTPException(status_code=422, detail="Snapshot integrity checks require a research_claim node")
+    if not snapshot_id or len(snapshot_id) > 100:
+        raise HTTPException(status_code=422, detail="Snapshot ID must be 1–100 characters")
+    snapshots = storage.list_knowledge_review_syntheses(node_id, 100)
+    snapshot = next((item for item in snapshots if item["snapshot_id"] == snapshot_id), None)
+    if snapshot is None:
+        raise HTTPException(status_code=404, detail="Snapshot not found for this claim")
+    serialized = json.dumps(snapshot["result"], ensure_ascii=False, sort_keys=True)
+    actual_fingerprint = hashlib.sha256(serialized.encode("utf-8")).hexdigest()
+    content_intact = secrets.compare_digest(actual_fingerprint, snapshot["result_fingerprint"] or "")
+    expected_id = str(uuid.uuid5(
+        uuid.NAMESPACE_URL,
+        f"cezel-review-snapshot:{node_id}:{snapshot['source_fingerprint']}",
+    ))
+    identity_intact = secrets.compare_digest(expected_id, snapshot_id)
+    return {
+        "snapshot_id": snapshot_id,
+        "integrity_status": "intact" if content_intact and identity_intact else "modified",
+        "integrity_verified": content_intact and identity_intact,
+        "content_intact": content_intact,
+        "snapshot_identity_intact": identity_intact,
+        "stored_result_fingerprint": snapshot["result_fingerprint"],
+        "computed_result_fingerprint": actual_fingerprint,
+        "integrity_baseline": "creation_time" if snapshot["integrity_version"] >= 1 else "migration_time",
+        "factual_accuracy_verified": False,
+        "execution": "deterministic_sha256_integrity_check",
+    }
+
+
 @app.get("/internal/knowledge/nodes/{node_id}/review-synthesis/trend", dependencies=[Depends(require_token)])
 def get_knowledge_review_synthesis_trend(node_id: str, limit: int = 100) -> dict[str, object]:
     summary = storage.summarize_knowledge_conflicts(node_id, 100)

@@ -1,3 +1,4 @@
+import hashlib
 import json
 import os
 import sqlite3
@@ -261,6 +262,10 @@ def _migration_plan() -> dict[int, tuple[str, ...]]:
             )""",
             "CREATE INDEX IF NOT EXISTS idx_knowledge_review_syntheses_node ON knowledge_review_syntheses(node_id, created_at)",
         ),
+        20: (
+            "ALTER TABLE knowledge_review_syntheses ADD COLUMN result_fingerprint TEXT",
+            "ALTER TABLE knowledge_review_syntheses ADD COLUMN integrity_version INTEGER NOT NULL DEFAULT 0",
+        ),
     }
 
 
@@ -285,6 +290,19 @@ def initialize() -> None:
                 db,
                 "INSERT INTO schema_migrations (version) VALUES (?)",
                 (version,),
+            )
+        legacy_rows = _execute(
+            db,
+            """SELECT snapshot_id, result_json FROM knowledge_review_syntheses
+               WHERE result_fingerprint IS NULL""",
+        ).fetchall()
+        for row in legacy_rows:
+            fingerprint = hashlib.sha256(row["result_json"].encode("utf-8")).hexdigest()
+            _execute(
+                db,
+                """UPDATE knowledge_review_syntheses
+                   SET result_fingerprint = ? WHERE snapshot_id = ? AND result_fingerprint IS NULL""",
+                (fingerprint, row["snapshot_id"]),
             )
 
 
@@ -1500,14 +1518,16 @@ def list_knowledge_review_results(node_id):
 
 def save_knowledge_review_synthesis(snapshot_id, node_id, source_fingerprint, result):
     serialized = json.dumps(result, ensure_ascii=False, sort_keys=True)
+    result_fingerprint = hashlib.sha256(serialized.encode("utf-8")).hexdigest()
     with connect() as db:
         cursor = _execute(db, """INSERT INTO knowledge_review_syntheses
-            (snapshot_id, node_id, source_fingerprint, result_json)
-            VALUES (?, ?, ?, ?) ON CONFLICT(node_id, source_fingerprint) DO NOTHING""",
-            (snapshot_id, node_id, source_fingerprint, serialized))
+            (snapshot_id, node_id, source_fingerprint, result_json, result_fingerprint, integrity_version)
+            VALUES (?, ?, ?, ?, ?, 1) ON CONFLICT(node_id, source_fingerprint) DO NOTHING""",
+            (snapshot_id, node_id, source_fingerprint, serialized, result_fingerprint))
         created = cursor.rowcount > 0
         row = _execute(db, """SELECT snapshot_id, node_id, source_fingerprint,
-            result_json, created_at FROM knowledge_review_syntheses
+            result_json, result_fingerprint, integrity_version, created_at
+            FROM knowledge_review_syntheses
             WHERE node_id = ? AND source_fingerprint = ?""",
             (node_id, source_fingerprint)).fetchone()
     item = dict(row)
@@ -1519,7 +1539,8 @@ def list_knowledge_review_syntheses(node_id, limit=50):
     bounded = max(1, min(int(limit), 100))
     with connect() as db:
         rows = _execute(db, """SELECT snapshot_id, node_id, source_fingerprint,
-            result_json, created_at FROM knowledge_review_syntheses
+            result_json, result_fingerprint, integrity_version, created_at
+            FROM knowledge_review_syntheses
             WHERE node_id = ? ORDER BY created_at DESC, snapshot_id DESC LIMIT ?""",
             (node_id, bounded)).fetchall()
     items = []

@@ -234,3 +234,15 @@ limit contract; fewer existing snapshots are returned as-is.
 The snapshot trend endpoint now reports deterministic changes between each adjacent pair of chronological snapshots. It includes numeric deltas for review and feedback-category counts, added or removed core coverage, and an average-confidence delta when both snapshots contain numeric values.
 
 The first point has no previous-snapshot comparison. These are structural differences only: confidence is self-reported, counts do not measure quality, and no semantic trend or factual accuracy is assessed. No AI model is called.
+
+
+## Knowledge Review Snapshot Integrity v1
+
+Administrators can check a stored review snapshot through
+`GET /internal/knowledge/nodes/{node_id}/review-synthesis/snapshots/{snapshot_id}/integrity`.
+The check recomputes a SHA-256 fingerprint of the stored result and validates the
+snapshot ID against its claim and source fingerprint. New snapshots record their
+result fingerprint at creation. Existing snapshots receive a migration-time
+baseline, which can detect later changes but cannot prove they were never altered
+before that migration. Integrity status is not factual verification, and no model
+is called.

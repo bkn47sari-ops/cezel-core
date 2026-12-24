@@ -2686,3 +2686,38 @@ def test_knowledge_review_snapshot_trend_endpoint(client):
     )
     assert invalid.status_code == 422
 
+
+
+def test_knowledge_review_snapshot_integrity_detects_content_changes(client):
+    claim = client.post("/internal/knowledge/nodes", headers=auth(), json={
+        "node_type": "research_claim", "label": "Integrity claim", "external_ref": "integrity-claim"
+    }).json()["node"]["node_id"]
+    result = {
+        "node_id": claim, "status": "awaiting_reviews", "review_count": 1,
+        "core_coverage": ["AI-1"], "missing_cores": ["AI-2", "AI-3"],
+        "all_cores_submitted": False, "agreements": [{"text": "A", "count": 1}],
+        "disagreements": [], "missing_context": [], "caveats": [],
+        "average_confidence": 0.5, "semantic_consensus_assessed": False,
+        "factual_accuracy_verified": False,
+    }
+    snapshot_id = "integrity-snapshot-id"
+    storage.save_knowledge_review_synthesis(snapshot_id, claim, "integrity-source-fingerprint", result)
+    url = f"/internal/knowledge/nodes/{claim}/review-synthesis/snapshots/{snapshot_id}/integrity"
+    response = client.get(url, headers=auth())
+    assert response.status_code == 200
+    assert response.json()["content_intact"] is True
+    assert response.json()["integrity_status"] == "modified"
+    assert response.json()["snapshot_identity_intact"] is False
+
+    with storage.connect() as db:
+        storage._execute(
+            db,
+            "UPDATE knowledge_review_syntheses SET result_json = ? WHERE snapshot_id = ?",
+            ('{"tampered":true}', snapshot_id),
+        )
+    changed = client.get(url, headers=auth())
+    assert changed.status_code == 200
+    assert changed.json()["content_intact"] is False
+    assert changed.json()["integrity_verified"] is False
+    assert changed.json()["integrity_status"] == "modified"
+    assert changed.json()["factual_accuracy_verified"] is False
