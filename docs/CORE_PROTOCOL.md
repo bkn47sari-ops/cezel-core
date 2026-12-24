@@ -142,3 +142,17 @@ and concrete structural improvement suggestions.
 The score is not a measure of intelligence, truth, source quality, or reasoning
 quality. A perfect score does not approve deployment or consequential use.
 The endpoint does not call a model, alter the submitted result, or dispatch work.
+
+
+## Adaptive Improvement Engine v1
+
+The core-authenticated endpoint `POST /internal/adaptive-improvement/{core}/result`
+runs the structural self-evaluation rubric, increments per-core counters for
+failed dimensions, and flags a pattern as recurring after three or more
+submissions. Only dimension names and counters are stored, not submitted
+result content. Recommendations are deterministic review guidance.
+
+This is not autonomous learning. Counts are observations of endpoint
+submissions, not independently verified failures. The engine does not modify
+prompts, code, configuration, memory, or results. Any proposed change must
+enter the existing human-reviewed evolution process and be tested separately.
