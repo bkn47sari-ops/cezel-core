@@ -2148,7 +2148,7 @@ def test_consensus_evaluation_is_persisted_and_idempotent(client, monkeypatch):
 
 
 def test_decision_outcome_review_requires_admin_and_known_evaluation(client, monkeypatch):
-    monkeypatch.setenv("CEZEL_ADMIN_TOKEN", "admin-secret")
+    monkeypatch.setenv("CEZEL_API_TOKEN", "admin-secret")
     monkeypatch.setattr(storage, "list_consensus_evaluations", lambda decision_id, limit=50: [
         {"evaluation_id": "eval-1"}
     ])
@@ -2175,7 +2175,7 @@ def test_decision_outcome_review_requires_admin_and_known_evaluation(client, mon
 
 
 def test_decision_outcome_review_rejects_unknown_evaluation(client, monkeypatch):
-    monkeypatch.setenv("CEZEL_ADMIN_TOKEN", "admin-secret")
+    monkeypatch.setenv("CEZEL_API_TOKEN", "admin-secret")
     monkeypatch.setattr(storage, "list_consensus_evaluations", lambda *args: [])
     response = client.post(
         "/internal/consensus/decision-1/history/missing/reviews",
