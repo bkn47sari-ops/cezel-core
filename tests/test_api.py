@@ -2039,3 +2039,69 @@ def test_ai3_finalization_rejects_unacknowledged_or_wrong_report_review(client, 
         json={"report": report, "technical_review_message_ids": ["ai2-review-1"]},
     )
     assert response.status_code == 422
+
+
+
+def test_consensus_requires_majority_and_reports_exact_decision_only():
+    from app.consensus import evaluate_ballots
+    result = evaluate_ballots([
+        {"core": "AI-1", "decision": "APPROVE"},
+        {"core": "AI-2", "decision": "approve"},
+        {"core": "AI-3", "decision": "reject"},
+    ])
+    assert result["status"] == "consensus"
+    assert result["decision"] == "APPROVE"
+    assert result["votes_for_decision"] == 2
+    assert result["semantic_agreement_assessed"] is False
+    tie = evaluate_ballots([
+        {"core": "AI-1", "decision": "approve"},
+        {"core": "AI-2", "decision": "reject"},
+    ])
+    assert tie["status"] == "no_consensus"
+    assert tie["decision"] is None
+
+
+def test_consensus_rejects_duplicate_core_ballots():
+    from app.consensus import evaluate_ballots
+    import pytest
+    with pytest.raises(ValueError):
+        evaluate_ballots([
+            {"core": "AI-1", "decision": "yes"},
+            {"core": "AI-1", "decision": "no"},
+        ])
+
+
+def test_core_can_submit_idempotent_consensus_ballot(client, monkeypatch):
+    monkeypatch.setenv("CEZEL_AI_2_TOKEN", "ai-two-secret")
+    saved = {}
+    monkeypatch.setattr(storage, "get_core_message", lambda message_id: saved.get(message_id))
+    def create(**kwargs):
+        item = {"message_id": kwargs["message_id"], "sender_core": kwargs["sender_core"],
+                "recipient_core": kwargs["recipient_core"], "payload": kwargs["payload"], "status": "pending"}
+        saved[kwargs["message_id"]] = item
+        return item
+    monkeypatch.setattr(storage, "create_core_message", create)
+    monkeypatch.setattr(storage, "record_audit_event", lambda *args: None)
+    headers = {"Authorization": "Bearer ai-two-secret"}
+    url = "/internal/consensus/release-42/ballots"
+    first = client.post(url, headers=headers, json={"decision": "approve", "rationale": "Tests pass"})
+    second = client.post(url, headers=headers, json={"decision": "approve", "rationale": "Tests pass"})
+    assert first.status_code == 200
+    assert second.status_code == 200
+    assert first.json()["message"]["recipient_core"] == "AI-1"
+    assert second.json()["idempotent"] is True
+
+
+def test_consensus_evaluation_requires_acknowledged_ballots(client, monkeypatch):
+    monkeypatch.setenv("CEZEL_AI_1_TOKEN", "ai-one-secret")
+    monkeypatch.setattr(storage, "get_core_message", lambda message_id: {
+        "sender_core": "AI-2", "recipient_core": "AI-1", "status": "pending",
+        "payload": {"message_type": "consensus_ballot", "decision_id": "release-42",
+                    "decision": "approve", "verified": False},
+    })
+    response = client.post(
+        "/internal/consensus/release-42/evaluate",
+        headers={"Authorization": "Bearer ai-one-secret"},
+        json={"ballot_message_ids": ["ballot-1", "ballot-2"]},
+    )
+    assert response.status_code == 409
