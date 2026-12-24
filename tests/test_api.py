@@ -887,3 +887,89 @@ def test_worker_claim_skips_queued_task_with_unfinished_dependency(client):
     )
     assert claimed.status_code == 200
     assert claimed.json()["task"]["task_id"] == first["task_id"]
+
+
+def test_orchestrator_result_report_waits_for_all_tasks(client):
+    plan = client.post(
+        "/internal/orchestrator/plan",
+        headers=auth(),
+        json={
+            "mode": "parallel_review",
+            "objective": "Compare three engineering proposals",
+        },
+    ).json()
+    plan_id = plan["plan_id"]
+
+    report = client.get(f"/internal/orchestrator/plans/{plan_id}/result", headers=auth())
+    assert report.status_code == 200
+    assert report.json()["status"] == "planned_not_dispatched"
+    assert report.json()["completed_count"] == 0
+    assert report.json()["pending_count"] == 3
+    assert report.json()["outputs"] == []
+
+
+def test_orchestrator_aggregates_results_and_flags_structured_conflicts(client):
+    plan = client.post(
+        "/internal/orchestrator/plan",
+        headers=auth(),
+        json={
+            "mode": "parallel_review",
+            "objective": "Compare three engineering proposals",
+        },
+    ).json()
+    tasks = plan["tasks"]
+    for task in tasks:
+        queued = client.post(f"/internal/tasks/{task['task_id']}/queue", headers=auth())
+        assert queued.status_code == 200
+
+    claims_by_core = {
+        "AI-1": {"recommended_voltage": "12V", "safety_checked": True},
+        "AI-2": {"recommended_voltage": "24V", "safety_checked": True},
+        "AI-3": {"recommended_voltage": "12V", "safety_checked": True},
+    }
+    for index in range(3):
+        claimed = client.post(
+            "/internal/worker/claim",
+            headers=worker_auth(),
+            json={"worker_id": "aggregate-worker"},
+        )
+        assert claimed.status_code == 200
+        task = claimed.json()["task"]
+        assert task is not None
+        completed = client.post(
+            f"/internal/worker/{task['task_id']}/complete",
+            headers=worker_auth(),
+            json={
+                "worker_id": "aggregate-worker",
+                "result": {
+                    "summary": f"{task['assigned_core']} review complete",
+                    "claims": claims_by_core[task["assigned_core"]],
+                },
+            },
+        )
+        assert completed.status_code == 200
+
+    report = client.get(
+        f"/internal/orchestrator/plans/{plan['plan_id']}/result",
+        headers=auth(),
+    )
+    assert report.status_code == 200
+    body = report.json()
+    assert body["status"] == "completed"
+    assert body["completed_count"] == 3
+    assert len(body["outputs"]) == 3
+    assert len(body["conflicts"]) == 1
+    assert body["conflicts"][0]["claim"] == "recommended_voltage"
+    assert len(body["conflicts"][0]["values"]) == 3
+    assert "Free-text semantic disagreements are not inferred; no language model is used for aggregation." in body["report"]["limitations"]
+
+
+def test_orchestrator_result_requires_admin_auth_and_valid_plan(client):
+    unauthorized = client.get("/internal/orchestrator/plans/not-real/result")
+    assert unauthorized.status_code == 401
+
+    missing = client.get(
+        "/internal/orchestrator/plans/not-real/result",
+        headers=auth(),
+    )
+    assert missing.status_code == 404
