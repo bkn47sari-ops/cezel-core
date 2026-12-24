@@ -86,8 +86,9 @@ class Worker:
         task_id: str,
         cancel_event: threading.Event,
         heartbeat_failed: threading.Event,
+        heartbeat_done: threading.Event,
     ) -> None:
-        while not self._stop.wait(self.heartbeat_seconds):
+        while not self._stop.is_set() and not heartbeat_done.wait(self.heartbeat_seconds):
             try:
                 data = self._post(
                     f"/internal/worker/{task_id}/heartbeat",
@@ -106,9 +107,10 @@ class Worker:
         task_id = str(task["task_id"])
         cancel_event = threading.Event()
         heartbeat_failed = threading.Event()
+        heartbeat_done = threading.Event()
         heartbeat = threading.Thread(
             target=self._heartbeat_loop,
-            args=(task_id, cancel_event, heartbeat_failed),
+            args=(task_id, cancel_event, heartbeat_failed, heartbeat_done),
             name=f"cezel-heartbeat-{task_id[:8]}",
             daemon=True,
         )
@@ -155,13 +157,12 @@ class Worker:
                     LOG.exception("Could not report task failure")
             LOG.exception("Task %s did not complete", task_id)
         finally:
-            self._stop_heartbeat(heartbeat)
+            self._stop_heartbeat(heartbeat, heartbeat_done)
 
-    def _stop_heartbeat(self, heartbeat: threading.Thread) -> None:
-        # Wake a sleeping heartbeat loop without stopping the whole worker.
-        self._heartbeat_wakeup.set()
+    @staticmethod
+    def _stop_heartbeat(heartbeat: threading.Thread, heartbeat_done: threading.Event) -> None:
+        heartbeat_done.set()
         heartbeat.join(timeout=2.0)
-        self._heartbeat_wakeup.clear()
 
     def run(self, once: bool = False) -> None:
         while not self._stop.is_set():
