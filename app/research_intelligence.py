@@ -107,3 +107,55 @@ def assess_claim_evidence_quality(entries: list[dict]) -> dict:
             "A textual excerpt match does not establish semantic support or context.",
         ],
     }
+
+
+
+def analyze_claim_contradictions(entries: list[dict]) -> dict:
+    """Group submitted values and textual support signals without deciding truth."""
+    groups: dict[str, dict] = {}
+    for entry in entries:
+        value = entry.get("value")
+        value_key = json.dumps(value, sort_keys=True, ensure_ascii=False, default=str)
+        group = groups.setdefault(value_key, {
+            "value": value, "evidence_count": 0, "hosts": set(),
+            "textual_value_matches": 0, "excerpt_found_value_not_found": 0,
+            "excerpt_not_found": 0, "unassessed": 0,
+        })
+        group["evidence_count"] += 1
+        try:
+            host = (urlsplit(str(entry.get("url") or "")).hostname or "").casefold().rstrip(".")
+        except ValueError:
+            host = ""
+        if host:
+            group["hosts"].add(host)
+        support = entry.get("support_status") or "unassessed"
+        if support not in ("textual_value_match", "excerpt_found_value_not_found", "excerpt_not_found"):
+            support = "unassessed"
+        group[support] += 1
+
+    value_groups = []
+    for group in groups.values():
+        value_groups.append({
+            "value": group["value"], "evidence_count": group["evidence_count"],
+            "distinct_host_count": len(group["hosts"]),
+            "distinct_hosts": sorted(group["hosts"]),
+            "support_signals": {
+                "textual_value_matches": group["textual_value_matches"],
+                "excerpt_found_value_not_found": group["excerpt_found_value_not_found"],
+                "excerpt_not_found": group["excerpt_not_found"],
+                "unassessed": group["unassessed"],
+            },
+        })
+    value_groups.sort(key=lambda item: json.dumps(item["value"], sort_keys=True, ensure_ascii=False, default=str))
+    conflict = len(value_groups) > 1
+    return {
+        "status": "conflicting_submitted_values" if conflict else ("single_submitted_value" if entries else "no_evidence"),
+        "value_group_count": len(value_groups), "value_groups": value_groups,
+        "semantic_analysis_performed": False, "winner": None, "verified": False,
+        "limitations": [
+            "Values are compared structurally; paraphrases and semantic contradictions are not detected.",
+            "A textual match only indicates literal text presence, not contextual support or truth.",
+            "Different hostnames do not prove organizational independence.",
+            "No value is selected as correct.",
+        ],
+    }
