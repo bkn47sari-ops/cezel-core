@@ -9,7 +9,7 @@ from fastapi import Depends, FastAPI, Header, HTTPException
 from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field
 
-from app import adaptive_improvement, aggregation, inference, intelligence, orchestrator, research, research_access, research_dns, self_evaluation, storage, validation
+from app import adaptive_improvement, aggregation, inference, intelligence, orchestrator, research, research_access, research_dns, research_reader, self_evaluation, storage, validation
 
 Core = Literal["AI-1", "AI-2", "AI-3"]
 
@@ -68,6 +68,13 @@ class ResearchRequest(BaseModel):
 
 class ResearchSourcePolicyRequest(BaseModel):
     url: str = Field(min_length=1, max_length=2048)
+
+
+
+class ResearchHtmlExtractRequest(BaseModel):
+    url: str = Field(min_length=1, max_length=2048)
+    html_content: str = Field(min_length=1, max_length=1_000_000)
+
 
 class WorkerClaimRequest(BaseModel):
     worker_id: str = Field(min_length=3, max_length=80, pattern=r"^[a-zA-Z0-9._-]+$")
@@ -653,6 +660,43 @@ def research_source_dns_check(
         str(result["reason"]),
     )
     return {"dns_check": result}
+
+
+@app.post("/internal/research/extract-html")
+def research_extract_html(
+    request: ResearchHtmlExtractRequest,
+    authorization: str | None = Header(default=None),
+) -> dict[str, object]:
+    require_core_token("AI-3", authorization)
+    allowed_hosts = {
+        host.strip().casefold()
+        for host in os.getenv("CEZEL_RESEARCH_ALLOWED_HOSTS", "").split(",")
+        if host.strip()
+    }
+    policy = research_access.assess_source_url(request.url, allowed_hosts)
+    if not policy["allowed_by_policy"]:
+        raise HTTPException(status_code=403, detail="Source URL is not allowed")
+    try:
+        extracted = research_reader.extract_html_text(request.html_content)
+    except ValueError as exc:
+        raise HTTPException(status_code=413, detail=str(exc))
+    storage.record_audit_event(
+        "research.html_extracted",
+        _core_actor_scope("AI-3", authorization),
+        "AI-3",
+        str(extracted["character_count"]),
+    )
+    return {
+        "source_url": request.url,
+        "content_origin": "caller_supplied_html_not_fetched",
+        "execution": "local_extraction_only",
+        "extraction": extracted,
+        "limitations": [
+            "The API did not fetch the URL; HTML was supplied in the request.",
+            "Extracted text is unverified and may contain misleading content.",
+            "No automatic source credibility or factual accuracy assessment is performed.",
+        ],
+    }
 
 
 @app.get("/internal/audit", dependencies=[Depends(require_token)])
