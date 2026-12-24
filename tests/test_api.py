@@ -254,3 +254,48 @@ def test_audit_endpoint_enforces_maximum_limit(client):
     assert response.status_code == 200
     assert len(response.json()["events"]) <= 500
 
+
+
+def test_task_planner_assigns_analysis_to_ai1_without_execution(client):
+    response = client.post(
+        "/internal/tasks/plan",
+        headers=auth(),
+        json={"task_type": "analysis", "objective": "Evaluate two engineering options."},
+    )
+    assert response.status_code == 200
+    result = response.json()
+    assert result["assigned_core"] == "AI-1"
+    assert result["status"] == "planned_not_dispatched"
+    assert result["execution"] == "blocked"
+    assert "no model was called" in result["reason"]
+
+
+@pytest.mark.parametrize(
+    ("task_type", "expected_core"),
+    [("software", "AI-2"), ("research", "AI-3")],
+)
+def test_task_planner_maps_task_types(client, task_type, expected_core):
+    response = client.post(
+        "/internal/tasks/plan",
+        headers=auth(),
+        json={"task_type": task_type, "objective": "Prepare a scoped technical task."},
+    )
+    assert response.status_code == 200
+    assert response.json()["assigned_core"] == expected_core
+
+
+def test_task_planner_requires_admin_authentication(client):
+    response = client.post(
+        "/internal/tasks/plan",
+        json={"task_type": "analysis", "objective": "Evaluate a proposal."},
+    )
+    assert response.status_code == 401
+
+
+def test_task_planner_rejects_unknown_task_type(client):
+    response = client.post(
+        "/internal/tasks/plan",
+        headers=auth(),
+        json={"task_type": "finance", "objective": "Evaluate a proposal."},
+    )
+    assert response.status_code == 422
