@@ -9,7 +9,7 @@ from fastapi import Depends, FastAPI, Header, HTTPException
 from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field
 
-from app import inference, orchestrator, storage
+from app import aggregation, inference, orchestrator, storage
 
 Core = Literal["AI-1", "AI-2", "AI-3"]
 
@@ -194,6 +194,18 @@ def orchestrator_plan(request: OrchestratorPlanRequest) -> dict[str, object]:
         "execution": "not_started",
         "message": "Tasks are saved but not queued. Dependencies are enforced during queueing and worker claims; model execution is not active.",
     }
+
+
+@app.get("/internal/orchestrator/plans/{plan_id}/result", dependencies=[Depends(require_token)])
+def orchestrator_plan_result(plan_id: str) -> dict[str, object]:
+    tasks = [
+        task
+        for task in storage.list_tasks(limit=500)
+        if f"orchestrator_plan_id={plan_id}" in task["constraints"]
+    ]
+    if not tasks:
+        raise HTTPException(status_code=404, detail="Orchestrator plan not found")
+    return aggregation.aggregate_plan(plan_id, tasks)
 
 
 @app.post("/internal/tasks/plan", dependencies=[Depends(require_token)])
