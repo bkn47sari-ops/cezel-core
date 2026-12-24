@@ -1750,3 +1750,57 @@ def test_ai1_review_requires_ai1_auth(client):
         json={"summary": "Review", "confidence": 0.5, "verified": False},
     )
     assert response.status_code == 503 or response.status_code == 401
+
+
+def test_ai1_can_return_review_to_ai3_once(client, monkeypatch):
+    from app import storage
+
+    monkeypatch.setenv("CEZEL_AI_1_TOKEN", "ai-one-secret")
+    review = {
+        "message_id": "handoff-return-1",
+        "claim_key": "capacity",
+        "review": {"summary": "Conflicting values need context.", "verified": False},
+    }
+    original = {
+        "sender_core": "AI-3",
+        "recipient_core": "AI-1",
+        "status": "acknowledged",
+        "payload": {"message_type": "research_independent_review_request"},
+    }
+    monkeypatch.setattr(storage, "get_research_review", lambda message_id: review)
+    monkeypatch.setattr(storage, "get_core_message", lambda message_id: original)
+    saved = {}
+    def fake_return(message_id, outbound_message_id, payload):
+        saved.update({"message_id": message_id, "outbound_message_id": outbound_message_id, "payload": payload})
+        return {"message_id": outbound_message_id, "sender_core": "AI-1", "recipient_core": "AI-3",
+                "status": "pending", "payload": payload}
+    monkeypatch.setattr(storage, "create_research_review_return", fake_return)
+    monkeypatch.setattr(storage, "record_audit_event", lambda *args: None)
+
+    response = client.post(
+        "/internal/research/reviews/handoff-return-1/return-to-ai3",
+        headers={"Authorization": "Bearer ai-one-secret"},
+    )
+    assert response.status_code == 200
+    assert response.json()["message"]["recipient_core"] == "AI-3"
+    assert response.json()["verified"] is False
+    assert saved["payload"]["message_type"] == "research_independent_review_result"
+
+
+def test_ai1_review_return_rejects_duplicate_and_requires_ai1_auth(client, monkeypatch):
+    from app import storage
+
+    monkeypatch.setenv("CEZEL_AI_1_TOKEN", "ai-one-secret")
+    monkeypatch.setattr(storage, "get_research_review", lambda message_id: {
+        "message_id": message_id, "claim_key": "capacity", "review": {"verified": False}
+    })
+    monkeypatch.setattr(storage, "get_core_message", lambda message_id: {
+        "sender_core": "AI-3", "recipient_core": "AI-1", "status": "acknowledged",
+        "payload": {"message_type": "research_independent_review_request"},
+    })
+    monkeypatch.setattr(storage, "create_research_review_return", lambda *args: None)
+    response = client.post("/internal/research/reviews/handoff-1/return-to-ai3",
+                           headers={"Authorization": "Bearer ai-one-secret"})
+    assert response.status_code == 409
+    response = client.post("/internal/research/reviews/handoff-1/return-to-ai3")
+    assert response.status_code in (401, 503)
