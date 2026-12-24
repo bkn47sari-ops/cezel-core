@@ -47,6 +47,12 @@ class WorkerHeartbeatRequest(BaseModel):
     worker_id: str = Field(min_length=3, max_length=80, pattern=r"^[a-zA-Z0-9._-]+$")
 
 
+class WorkerFinishRequest(BaseModel):
+    worker_id: str = Field(min_length=3, max_length=80, pattern=r"^[a-zA-Z0-9._-]+$")
+    result: dict[str, object] | None = None
+    error_message: str | None = Field(default=None, max_length=4000)
+
+
 class MemoryWrite(BaseModel):
     core: Core
     key: str = Field(min_length=1, max_length=120)
@@ -169,7 +175,7 @@ def plan_task(request: TaskPlanRequest) -> dict[str, object]:
 
 @app.get("/internal/tasks", dependencies=[Depends(require_token)])
 def get_tasks(
-    status: Literal["planned_not_dispatched", "queued_waiting_for_worker", "worker_claimed", "cancelled"] | None = None,
+    status: Literal["planned_not_dispatched", "queued_waiting_for_worker", "worker_claimed", "cancelled", "completed", "failed"] | None = None,
     limit: int = 100,
 ) -> dict[str, object]:
     return {"tasks": storage.list_tasks(status, limit)}
@@ -230,6 +236,36 @@ def worker_heartbeat(task_id: str, request: WorkerHeartbeatRequest) -> dict[str,
         "execution": "not_started",
         "message": "Worker lease renewed. Inference and task execution have not started.",
     }
+
+
+@app.post("/internal/worker/{task_id}/complete", dependencies=[Depends(require_worker_token)])
+def worker_complete(task_id: str, request: WorkerFinishRequest) -> dict[str, object]:
+    if request.error_message is not None:
+        raise HTTPException(status_code=422, detail="error_message is not accepted for completed tasks")
+    task = storage.finish_task(task_id, request.worker_id, "completed", result=request.result)
+    if task is None:
+        existing = storage.get_task(task_id)
+        if existing is None:
+            raise HTTPException(status_code=404, detail="Task not found")
+        raise HTTPException(status_code=409, detail="Worker does not own an active lease for this task")
+    storage.record_audit_event("task.complete", request.worker_id, task["assigned_core"], task_id)
+    return {"task": task, "message": "Task marked completed by its lease owner."}
+
+
+@app.post("/internal/worker/{task_id}/fail", dependencies=[Depends(require_worker_token)])
+def worker_fail(task_id: str, request: WorkerFinishRequest) -> dict[str, object]:
+    if not request.error_message:
+        raise HTTPException(status_code=422, detail="error_message is required for failed tasks")
+    task = storage.finish_task(
+        task_id, request.worker_id, "failed", error_message=request.error_message
+    )
+    if task is None:
+        existing = storage.get_task(task_id)
+        if existing is None:
+            raise HTTPException(status_code=404, detail="Task not found")
+        raise HTTPException(status_code=409, detail="Worker does not own an active lease for this task")
+    storage.record_audit_event("task.fail", request.worker_id, task["assigned_core"], task_id)
+    return {"task": task, "message": "Task marked failed by its lease owner."}
 
 
 @app.post("/internal/tasks/{task_id}/cancel", dependencies=[Depends(require_token)])
