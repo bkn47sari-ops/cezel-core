@@ -139,6 +139,63 @@ def test_chat_fails_closed_without_inference_backend(client):
     assert "No inference model is configured" in response.json()["detail"]
 
 
+def test_chat_uses_explicitly_configured_backend(client, monkeypatch):
+    import sys
+    import types
+
+    module = types.ModuleType("test_cezel_backend")
+    module.generate = lambda core, message: {
+        "response": f"{core}:{message}",
+        "metadata": {"engine": "test-double"},
+    }
+    monkeypatch.setitem(sys.modules, "test_cezel_backend", module)
+    monkeypatch.setenv("CEZEL_INFERENCE_BACKEND", "test_cezel_backend:generate")
+
+    response = client.post(
+        "/internal/chat",
+        headers=auth(),
+        json={"core": "AI-2", "message": "Build a test"},
+    )
+    assert response.status_code == 200
+    assert response.json() == {
+        "core": "AI-2",
+        "response": "AI-2:Build a test",
+        "metadata": {"engine": "test-double"},
+    }
+
+
+def test_chat_rejects_invalid_backend_output(client, monkeypatch):
+    import sys
+    import types
+
+    module = types.ModuleType("test_cezel_bad_backend")
+    module.generate = lambda core, message: {"response": ""}
+    monkeypatch.setitem(sys.modules, "test_cezel_bad_backend", module)
+    monkeypatch.setenv("CEZEL_INFERENCE_BACKEND", "test_cezel_bad_backend:generate")
+
+    response = client.post(
+        "/internal/chat",
+        headers=auth(),
+        json={"core": "AI-1", "message": "Hello"},
+    )
+    assert response.status_code == 502
+
+
+def test_models_reports_inference_backend_status(client, monkeypatch):
+    import sys
+    import types
+
+    module = types.ModuleType("test_cezel_status_backend")
+    module.generate = lambda core, message: {"response": "ok"}
+    monkeypatch.setitem(sys.modules, "test_cezel_status_backend", module)
+    monkeypatch.setenv("CEZEL_INFERENCE_BACKEND", "test_cezel_status_backend:generate")
+
+    response = client.get("/internal/models", headers=auth())
+    assert response.status_code == 200
+    assert response.json()["inference_ready"] is True
+    assert response.json()["inference"]["status"] == "backend_loaded"
+
+
 def test_authentication_fails_closed_when_token_is_not_configured(client, monkeypatch):
     monkeypatch.setenv("CEZEL_API_TOKEN", "")
     response = client.get("/internal/models", headers=auth())
