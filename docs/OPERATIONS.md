@@ -40,3 +40,10 @@ The application uses an ordered migration plan and records applied versions in `
 6. Re-enable traffic only after verification.
 
 A successful `/health` response checks application availability, not backup integrity or database recovery. Production restore drills are still required.
+
+
+## Task queue lifecycle
+
+Tasks are first saved as `planned_not_dispatched`. An administrator may explicitly move one to `queued_waiting_for_worker` using `POST /internal/tasks/{task_id}/queue`. This is only a durable queue state: there is currently no worker process, inference runtime, or automatic dispatch. The API explicitly reports that execution has not started.
+
+An administrator may cancel a task while it is `planned_not_dispatched` or `queued_waiting_for_worker` using `POST /internal/tasks/{task_id}/cancel`. Invalid transitions return HTTP 409; unknown task IDs return HTTP 404. Queue and cancellation actions create metadata-only audit events. A future worker must claim tasks atomically and introduce explicit running/completed/failed states before any execution is represented.
