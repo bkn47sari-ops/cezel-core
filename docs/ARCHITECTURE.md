@@ -21,10 +21,15 @@ No AI core may silently modify production code, credentials, access controls, or
 
 ## API principles
 - Keep internal endpoints authenticated.
-- Use separate credentials and least-privilege access for services.
+- The current implementation uses one shared administrator bearer token. It is a development baseline, not per-core identity or least-privilege authorization. Add separate service identities and scoped permissions before production.
 - Never commit secrets, tokens, private keys, or personal data.
 - Do not return fabricated model output when no inference backend is configured.
 - Log security-relevant actions without storing unnecessary sensitive content.
+
+## Testing
+- Run `pip install -r requirements.txt`.
+- Run `pytest -q` from the repository root.
+- Tests cover public health, bearer-token enforcement, per-core memory data separation, proposal review behavior, and fail-closed chat behavior.
 
 ## Current implementation status
 This document records the intended architecture. It is not evidence that model training, inference, persistent memory, or production deployment has been completed.
