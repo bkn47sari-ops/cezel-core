@@ -76,3 +76,44 @@ def test_quality_summary_reports_each_evidence_item():
     assert result["entry_count"] == 1
     assert result["entries"][0]["evidence_id"] == "ev-1"
     assert result["entries"][0]["factual_accuracy_verified"] is False
+
+
+from app.research_intelligence import analyze_claim_contradictions
+
+
+def test_claim_analysis_groups_matching_values_by_host_and_text_support():
+    result = analyze_claim_contradictions([
+        {"url": "https://alpha.example/a", "value": 10, "support_status": "textual_value_match"},
+        {"url": "https://beta.example/b", "value": 10, "support_status": "excerpt_found_value_not_found"},
+    ])
+    assert result["status"] == "single_submitted_value"
+    assert result["value_groups"][0]["evidence_count"] == 2
+    assert result["value_groups"][0]["distinct_host_count"] == 2
+    assert result["value_groups"][0]["support_signals"]["textual_value_matches"] == 1
+    assert result["winner"] is None
+    assert result["verified"] is False
+
+
+def test_claim_analysis_reports_conflicting_values_without_selecting_winner():
+    result = analyze_claim_contradictions([
+        {"url": "https://alpha.example/a", "value": 10, "support_status": "textual_value_match"},
+        {"url": "https://beta.example/b", "value": 12, "support_status": "textual_value_match"},
+    ])
+    assert result["status"] == "conflicting_submitted_values"
+    assert result["value_group_count"] == 2
+    assert result["winner"] is None
+    assert result["semantic_analysis_performed"] is False
+
+
+def test_multiple_pages_on_same_host_count_as_one_host():
+    result = analyze_claim_contradictions([
+        {"url": "https://alpha.example/a", "value": "yes"},
+        {"url": "https://alpha.example/b", "value": "yes"},
+    ])
+    assert result["value_groups"][0]["distinct_host_count"] == 1
+
+
+def test_claim_analysis_handles_empty_evidence():
+    result = analyze_claim_contradictions([])
+    assert result["status"] == "no_evidence"
+    assert result["value_group_count"] == 0
