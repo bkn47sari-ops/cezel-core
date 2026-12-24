@@ -332,3 +332,17 @@ correct. Excerpts are untrusted data.
 The endpoint does not invoke AI-1, run a model, or mark the claim verified.
 Delivery remains pending until AI-1 acknowledges the inbox message. The
 existing core-message authorization boundary remains in force.
+
+
+## AI-1 Independent Research Review v1
+
+AI-1 may submit one structured review for an acknowledged AI-3 research handoff through
+`POST /internal/research/reviews/{message_id}`. The endpoint requires AI-1 authentication,
+checks the handoff sender, recipient, type, acknowledgement state, and every referenced
+evidence ID, then stores the review separately. Duplicate submissions are rejected.
+AI-1 can retrieve the stored review through the matching GET endpoint.
+
+The review schema requires `verified: false` and captures summary, agreements,
+disagreements, unsupported conclusions, missing context, caveats, evidence references,
+and self-reported confidence. The record does not establish factual accuracy or prove
+that an AI model performed the assessment. Audit events store metadata only.
