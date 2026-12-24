@@ -181,6 +181,23 @@ def test_chat_rejects_invalid_backend_output(client, monkeypatch):
     assert response.status_code == 502
 
 
+def test_chat_rejects_non_json_backend_metadata(client, monkeypatch):
+    import sys
+    import types
+
+    module = types.ModuleType("test_cezel_metadata_backend")
+    module.generate = lambda core, message: {"response": "ok", "metadata": {"bad": object()}}
+    monkeypatch.setitem(sys.modules, "test_cezel_metadata_backend", module)
+    monkeypatch.setenv("CEZEL_INFERENCE_BACKEND", "test_cezel_metadata_backend:generate")
+
+    response = client.post(
+        "/internal/chat",
+        headers=auth(),
+        json={"core": "AI-1", "message": "Hello"},
+    )
+    assert response.status_code == 502
+
+
 def test_models_reports_inference_backend_status(client, monkeypatch):
     import sys
     import types
