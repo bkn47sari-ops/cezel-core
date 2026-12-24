@@ -1983,3 +1983,59 @@ def test_ai2_review_return_rejects_claim_mismatch(client, monkeypatch):
     result = response.json()["technical_review"]
     assert result["status"] == "rejected"
     assert "claim_key_mismatch" in result["errors"]
+
+
+
+def test_ai3_finalizes_report_after_acknowledged_ai2_review(client, monkeypatch):
+    import hashlib
+    import json
+    monkeypatch.setenv("CEZEL_AI_3_TOKEN", "ai-three-secret")
+    report = {
+        "claim_key": "capacity", "evidence_count": 1, "review_count": 1, "verified": False,
+        "independent_reviews": [{"review": {"verified": False, "agreements": [], "disagreements": [],
+            "unsupported_conclusions": [], "missing_context": [], "caveats": []}}],
+        "synthesis": {key: [] for key in ("agreements", "disagreements", "unsupported_conclusions", "missing_context", "caveats")},
+        "source_independence": {"organizational_independence_verified": False},
+        "contradiction_analysis": {"verified": False, "winner": None, "semantic_analysis_performed": False},
+        "evidence_quality": {"factual_accuracy_verified": False},
+    }
+    serialized = json.dumps(report, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
+    digest = hashlib.sha256(serialized.encode("utf-8")).hexdigest()
+    message = {
+        "sender_core": "AI-2", "recipient_core": "AI-3", "status": "acknowledged",
+        "payload": {"message_type": "research_ai2_technical_review_result", "claim_key": "capacity",
+            "report_sha256": digest, "verified": False,
+            "technical_review": {"status": "passed", "errors": [], "verified": False}},
+    }
+    monkeypatch.setattr(storage, "get_core_message", lambda message_id: message if message_id == "ai2-review-1" else None)
+    monkeypatch.setattr(storage, "record_audit_event", lambda *args: None)
+    response = client.post(
+        "/internal/research/claims/capacity/finalize-reviewed-report",
+        headers={"Authorization": "Bearer ai-three-secret"},
+        json={"report": report, "technical_review_message_ids": ["ai2-review-1"]},
+    )
+    assert response.status_code == 200
+    final = response.json()["final_report"]
+    assert final["overall_status"] == "ready_for_human_review"
+    assert final["verified"] is False
+    assert final["factual_accuracy_verified"] is False
+
+
+def test_ai3_finalization_rejects_unacknowledged_or_wrong_report_review(client, monkeypatch):
+    import hashlib
+    import json
+    monkeypatch.setenv("CEZEL_AI_3_TOKEN", "ai-three-secret")
+    report = {"claim_key": "capacity", "verified": False}
+    serialized = json.dumps(report, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
+    digest = hashlib.sha256(serialized.encode("utf-8")).hexdigest()
+    message = {"sender_core": "AI-2", "recipient_core": "AI-3", "status": "pending",
+        "payload": {"message_type": "research_ai2_technical_review_result", "claim_key": "capacity",
+            "report_sha256": digest, "verified": False,
+            "technical_review": {"status": "passed", "verified": False}}}
+    monkeypatch.setattr(storage, "get_core_message", lambda message_id: message)
+    response = client.post(
+        "/internal/research/claims/capacity/finalize-reviewed-report",
+        headers={"Authorization": "Bearer ai-three-secret"},
+        json={"report": report, "technical_review_message_ids": ["ai2-review-1"]},
+    )
+    assert response.status_code == 422
