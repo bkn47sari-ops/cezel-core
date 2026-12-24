@@ -39,3 +39,15 @@ This document records the intended architecture. It is not evidence that model t
 ## Core operating protocol
 
 The intended task, delegation, result, and authority boundaries are specified in [CEZEL Core Protocol v1](CORE_PROTOCOL.md). The orchestrator now persists task plans through `POST /internal/tasks/plan`; administrators can list them with `GET /internal/tasks` and retrieve one with `GET /internal/tasks/{task_id}`. Migration 3 adds the task registry. Tasks remain `planned_not_dispatched`: no worker dispatch or model invocation occurs until an inference runtime is configured.
+
+
+## Inference boundary v1
+
+The API accepts an explicitly installed Python backend through
+`CEZEL_INFERENCE_BACKEND=package.module:function`. The callable receives
+`(core, message)` and returns an object containing a non-empty string
+`response` and optional object `metadata`. The API validates this shape and
+does not expose backend exception details to clients. Missing or unloadable
+backends fail closed. This is an integration contract, not a bundled model,
+training system, or claim of independent AI cores. A backend must be reviewed
+for licensing, privacy, resource limits, and network access before deployment.
