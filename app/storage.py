@@ -353,6 +353,29 @@ def transition_task(
 
 
 
+def renew_task_lease(
+    task_id: str,
+    worker_id: str,
+    lease_seconds: int = 120,
+) -> dict[str, Any] | None:
+    """Extend a lease only for its current owner while the lease is still active."""
+    now = datetime.now(timezone.utc)
+    now_text = now.isoformat()
+    expires_text = (now + timedelta(seconds=lease_seconds)).isoformat()
+    with connect() as db:
+        cursor = _execute(
+            db,
+            """UPDATE tasks
+               SET lease_expires_at = ?
+               WHERE task_id = ? AND status = 'worker_claimed'
+                 AND worker_id = ? AND lease_expires_at > ?""",
+            (expires_text, task_id, worker_id, now_text),
+        )
+        if cursor.rowcount == 0:
+            return None
+    return get_task(task_id)
+
+
 def claim_next_task(worker_id: str, lease_seconds: int = 120) -> dict[str, Any] | None:
     """Atomically lease the oldest queued task, or reclaim an expired lease."""
     now = datetime.now(timezone.utc)
