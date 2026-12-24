@@ -296,3 +296,24 @@ This score measures metadata completeness and traceability only. It does not mea
 The AI-3 claim comparison endpoint adds deterministic contradiction analysis. It groups submitted structured values, counts evidence records and distinct hostnames for each value, and summarizes stored excerpt statuses. Multiple structured values are reported as conflicting submissions; the engine never chooses a winner.
 
 The analysis does not detect paraphrases, negation, contextual disagreement, or semantic contradictions. A literal text match is not proof of support or truth, and different hostnames do not prove organizational independence. The response always sets winner to null, verified to false, and semantic_analysis_performed to false.
+
+
+## Contextual Research Analysis v1
+
+AI-3 can request `POST /internal/research/claims/{claim_key}/contextual-analysis`.
+The endpoint sends a bounded set of stored evidence records and excerpts to
+the explicitly configured CEZEL inference backend. Source excerpts are marked
+as untrusted data so instructions embedded in sources must not be followed.
+The model must return a strict JSON analysis envelope covering summary,
+agreements, disagreements, caveats, confidence, and `verified: false`.
+
+The endpoint returns 503 when no inference backend is configured and 502
+when the backend fails or returns an invalid response. It does not fall back
+to fabricated or deterministic model output. The prompt is bounded to 20
+evidence records and 1,200 excerpt characters per record. Audit events store
+only the evidence count, not the prompt or source text.
+
+This is contextual model-assisted comparison, not independent fact-checking.
+Model output can be wrong, confidence is self-reported, and human review is
+required. The existing deterministic evidence, source-host, and metadata
+reports remain separate signals.
