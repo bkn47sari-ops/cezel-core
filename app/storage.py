@@ -204,6 +204,29 @@ def _migration_plan() -> dict[int, tuple[str, ...]]:
             )""",
             "CREATE INDEX IF NOT EXISTS idx_decision_reviews_evaluation ON decision_reviews(evaluation_id, created_at)",
         ),
+        16: (
+            """CREATE TABLE IF NOT EXISTS knowledge_nodes (
+                node_id TEXT PRIMARY KEY,
+                node_type TEXT NOT NULL CHECK (node_type IN ('core', 'decision', 'research_claim', 'evidence', 'task', 'consensus_evaluation')),
+                label TEXT NOT NULL,
+                external_ref TEXT,
+                metadata_json TEXT NOT NULL DEFAULT '{}',
+                created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                UNIQUE(node_type, external_ref)
+            )""",
+            """CREATE TABLE IF NOT EXISTS knowledge_edges (
+                edge_id TEXT PRIMARY KEY,
+                source_node_id TEXT NOT NULL REFERENCES knowledge_nodes(node_id) ON DELETE CASCADE,
+                target_node_id TEXT NOT NULL REFERENCES knowledge_nodes(node_id) ON DELETE CASCADE,
+                relation_type TEXT NOT NULL CHECK (relation_type IN ('supports', 'contradicts', 'reviewed_by', 'produced', 'depends_on', 'participates_in', 'references')),
+                metadata_json TEXT NOT NULL DEFAULT '{}',
+                created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                UNIQUE(source_node_id, target_node_id, relation_type),
+                CHECK (source_node_id != target_node_id)
+            )""",
+            "CREATE INDEX IF NOT EXISTS idx_knowledge_edges_source ON knowledge_edges(source_node_id)",
+            "CREATE INDEX IF NOT EXISTS idx_knowledge_edges_target ON knowledge_edges(target_node_id)",
+        ),
     }
 
 
@@ -1066,3 +1089,62 @@ def list_consensus_evaluations(decision_id: str, limit: int = 50) -> list[dict[s
         item["consensus"] = json.loads(item.pop("result_json"))
         results.append(item)
     return results
+
+
+def create_knowledge_node(node_id, node_type, label, external_ref, metadata):
+    with connect() as db:
+        cursor = _execute(db, """INSERT INTO knowledge_nodes
+            (node_id, node_type, label, external_ref, metadata_json)
+            VALUES (?, ?, ?, ?, ?) ON CONFLICT DO NOTHING""",
+            (node_id, node_type, label, external_ref, json.dumps(metadata, ensure_ascii=False)))
+        if cursor.rowcount == 0:
+            return None
+        row = _execute(db, """SELECT node_id, node_type, label, external_ref, metadata_json, created_at
+            FROM knowledge_nodes WHERE node_id = ?""", (node_id,)).fetchone()
+    item = dict(row)
+    item["metadata"] = json.loads(item.pop("metadata_json"))
+    return item
+
+
+def create_knowledge_edge(edge_id, source_node_id, target_node_id, relation_type, metadata):
+    with connect() as db:
+        cursor = _execute(db, """INSERT INTO knowledge_edges
+            (edge_id, source_node_id, target_node_id, relation_type, metadata_json)
+            VALUES (?, ?, ?, ?, ?) ON CONFLICT DO NOTHING""",
+            (edge_id, source_node_id, target_node_id, relation_type, json.dumps(metadata, ensure_ascii=False)))
+        if cursor.rowcount == 0:
+            return None
+        row = _execute(db, """SELECT edge_id, source_node_id, target_node_id, relation_type, metadata_json, created_at
+            FROM knowledge_edges WHERE edge_id = ?""", (edge_id,)).fetchone()
+    item = dict(row)
+    item["metadata"] = json.loads(item.pop("metadata_json"))
+    return item
+
+
+def get_knowledge_neighborhood(node_id, limit=50):
+    bounded = max(1, min(limit, 100))
+    with connect() as db:
+        node = _execute(db, "SELECT node_id, node_type, label, external_ref, metadata_json, created_at FROM knowledge_nodes WHERE node_id = ?", (node_id,)).fetchone()
+        if node is None:
+            return None
+        outgoing = _execute(db, """SELECT e.edge_id, e.source_node_id, e.target_node_id, e.relation_type, e.metadata_json, e.created_at,
+            n.node_id AS neighbor_id, n.node_type AS neighbor_type, n.label AS neighbor_label,
+            n.external_ref AS neighbor_external_ref, n.metadata_json AS neighbor_metadata_json, n.created_at AS neighbor_created_at
+            FROM knowledge_edges e JOIN knowledge_nodes n ON n.node_id=e.target_node_id
+            WHERE e.source_node_id=? ORDER BY e.created_at,e.edge_id LIMIT ?""", (node_id,bounded)).fetchall()
+        incoming = _execute(db, """SELECT e.edge_id, e.source_node_id, e.target_node_id, e.relation_type, e.metadata_json, e.created_at,
+            n.node_id AS neighbor_id, n.node_type AS neighbor_type, n.label AS neighbor_label,
+            n.external_ref AS neighbor_external_ref, n.metadata_json AS neighbor_metadata_json, n.created_at AS neighbor_created_at
+            FROM knowledge_edges e JOIN knowledge_nodes n ON n.node_id=e.source_node_id
+            WHERE e.target_node_id=? ORDER BY e.created_at,e.edge_id LIMIT ?""", (node_id,bounded)).fetchall()
+    result_node=dict(node)
+    result_node["metadata"]=json.loads(result_node.pop("metadata_json"))
+    def unpack(row):
+        item=dict(row)
+        item["metadata"]=json.loads(item.pop("metadata_json"))
+        item["node"]={"node_id":item.pop("neighbor_id"),"node_type":item.pop("neighbor_type"),
+            "label":item.pop("neighbor_label"),"external_ref":item.pop("neighbor_external_ref"),
+            "metadata":json.loads(item.pop("neighbor_metadata_json")),"created_at":item.pop("neighbor_created_at")}
+        return item
+    return {"node":result_node,"outgoing":[unpack(x) for x in outgoing],
+            "incoming":[unpack(x) for x in incoming],"traversal_depth":1}

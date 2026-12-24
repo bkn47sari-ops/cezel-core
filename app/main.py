@@ -15,6 +15,8 @@ from pydantic import BaseModel, Field
 from app import consensus, adaptive_improvement, aggregation, inference, intelligence, orchestrator, research, research_access, research_contextual, research_dns, research_fetch, research_reader, research_intelligence, research_technical_review, self_evaluation, storage, validation
 
 Core = Literal["AI-1", "AI-2", "AI-3"]
+KnowledgeNodeType = Literal["core", "decision", "research_claim", "evidence", "task", "consensus_evaluation"]
+KnowledgeRelationType = Literal["supports", "contradicts", "reviewed_by", "produced", "depends_on", "participates_in", "references"]
 
 
 @asynccontextmanager
@@ -29,6 +31,20 @@ app = FastAPI(
     description="Private-first API foundation for the CEZEL AI ecosystem.",
     lifespan=lifespan,
 )
+
+
+class KnowledgeNodeRequest(BaseModel):
+    node_type: KnowledgeNodeType
+    label: str = Field(min_length=1, max_length=300)
+    external_ref: str | None = Field(default=None, max_length=500)
+    metadata: dict[str, object] = Field(default_factory=dict)
+
+
+class KnowledgeEdgeRequest(BaseModel):
+    source_node_id: str = Field(min_length=1, max_length=100)
+    target_node_id: str = Field(min_length=1, max_length=100)
+    relation_type: KnowledgeRelationType
+    metadata: dict[str, object] = Field(default_factory=dict)
 
 
 class ChatRequest(BaseModel):
@@ -1621,3 +1637,44 @@ def contextual_research_claim_analysis(
 @app.get("/internal/audit", dependencies=[Depends(require_token)])
 def get_audit_events(limit: int = 100) -> dict[str, object]:
     return {"events": storage.list_audit_events(limit)}
+
+
+@app.post("/internal/knowledge/nodes", dependencies=[Depends(require_token)])
+def add_knowledge_node(request: KnowledgeNodeRequest) -> dict[str, object]:
+    if len(json.dumps(request.metadata, ensure_ascii=False).encode("utf-8")) > 8192:
+        raise HTTPException(status_code=413, detail="Node metadata exceeds 8 KiB")
+    node = storage.create_knowledge_node(str(uuid.uuid4()), request.node_type, request.label.strip(),
+        request.external_ref.strip() if request.external_ref else None, request.metadata)
+    if node is None:
+        raise HTTPException(status_code=409, detail="Node identity or external reference already exists")
+    storage.record_audit_event("knowledge.node_created", "admin", request.node_type, node["node_id"])
+    return {"node": node, "created": True}
+
+
+@app.post("/internal/knowledge/edges", dependencies=[Depends(require_token)])
+def add_knowledge_edge(request: KnowledgeEdgeRequest) -> dict[str, object]:
+    if request.source_node_id == request.target_node_id:
+        raise HTTPException(status_code=422, detail="Self-referencing edges are not allowed")
+    if len(json.dumps(request.metadata, ensure_ascii=False).encode("utf-8")) > 8192:
+        raise HTTPException(status_code=413, detail="Edge metadata exceeds 8 KiB")
+    try:
+        edge = storage.create_knowledge_edge(str(uuid.uuid4()), request.source_node_id,
+            request.target_node_id, request.relation_type, request.metadata)
+    except Exception as exc:
+        if "FOREIGN KEY" in str(exc).upper():
+            raise HTTPException(status_code=404, detail="Source or target node was not found")
+        raise
+    if edge is None:
+        raise HTTPException(status_code=409, detail="This edge already exists")
+    storage.record_audit_event("knowledge.edge_created", "admin", request.relation_type, edge["edge_id"])
+    return {"edge": edge, "created": True}
+
+
+@app.get("/internal/knowledge/nodes/{node_id}/neighborhood", dependencies=[Depends(require_token)])
+def knowledge_neighborhood(node_id: str, limit: int = 50) -> dict[str, object]:
+    if limit < 1 or limit > 100:
+        raise HTTPException(status_code=422, detail="Limit must be between 1 and 100")
+    result = storage.get_knowledge_neighborhood(node_id, limit)
+    if result is None:
+        raise HTTPException(status_code=404, detail="Knowledge node not found")
+    return result
