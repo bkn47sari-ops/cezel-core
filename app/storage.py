@@ -179,6 +179,9 @@ def _migration_plan() -> dict[int, tuple[str, ...]]:
             )""",
             "CREATE INDEX IF NOT EXISTS idx_research_reviews_claim ON research_reviews(claim_key, created_at)",
         ),
+        13: (
+            "ALTER TABLE research_reviews ADD COLUMN returned_message_id TEXT UNIQUE REFERENCES core_messages(message_id)",
+        ),
     }
 
 
@@ -333,6 +336,31 @@ def create_research_review(message_id: str, claim_key: str, review: dict[str, An
         if cursor.rowcount == 0:
             return None
     return get_research_review(message_id)
+
+
+def create_research_review_return(message_id: str, outbound_message_id: str, payload: dict[str, Any]) -> dict[str, Any] | None:
+    """Atomically create one AI-1 -> AI-3 reply for a stored review."""
+    with connect() as db:
+        review = _execute(db, "SELECT returned_message_id FROM research_reviews WHERE message_id = ?", (message_id,)).fetchone()
+        if review is None or review["returned_message_id"] is not None:
+            return None
+        _execute(
+            db,
+            """INSERT INTO core_messages
+               (message_id, sender_core, recipient_core, task_id, payload_json)
+               VALUES (?, 'AI-1', 'AI-3', ?, ?)""",
+            (outbound_message_id, message_id, json.dumps(payload, ensure_ascii=False)),
+        )
+        updated = _execute(
+            db,
+            """UPDATE research_reviews SET returned_message_id = ?
+               WHERE message_id = ? AND returned_message_id IS NULL""",
+            (outbound_message_id, message_id),
+        )
+        if updated.rowcount == 0:
+            _execute(db, "DELETE FROM core_messages WHERE message_id = ?", (outbound_message_id,))
+            return None
+    return get_core_message(outbound_message_id)
 
 
 def get_research_review(message_id: str) -> dict[str, Any] | None:
