@@ -1804,3 +1804,71 @@ def test_ai1_review_return_rejects_duplicate_and_requires_ai1_auth(client, monke
     assert response.status_code == 409
     response = client.post("/internal/research/reviews/handoff-1/return-to-ai3")
     assert response.status_code in (401, 503)
+
+
+def test_ai3_synthesizes_report_from_acknowledged_ai1_reviews(client, monkeypatch):
+    from app import storage
+
+    monkeypatch.setenv("CEZEL_AI_3_TOKEN", "ai-three-secret")
+    returned = {
+        "message_id": "review-return-1",
+        "sender_core": "AI-1",
+        "recipient_core": "AI-3",
+        "status": "acknowledged",
+        "payload": {
+            "message_type": "research_independent_review_result",
+            "claim_key": "capacity",
+            "original_message_id": "handoff-1",
+            "review": {
+                "summary": "More context is needed.",
+                "agreements": ["The value appears in one excerpt."],
+                "disagreements": ["Sources use different units."],
+                "unsupported_conclusions": ["The value is treated as universal."],
+                "missing_context": ["Measurement date."],
+                "caveats": ["Only one source was reviewed."],
+                "verified": False,
+            },
+        },
+    }
+    original = {
+        "sender_core": "AI-3", "recipient_core": "AI-1",
+        "payload": {"message_type": "research_independent_review_request"},
+    }
+    monkeypatch.setattr(storage, "compare_research_claims", lambda key: {
+        "claim_key": "capacity", "evidence_count": 1, "entries": [{"value": 12, "url": "https://example.com"}]
+    })
+    monkeypatch.setattr(storage, "get_core_message", lambda message_id: (
+        returned if message_id == "review-return-1" else original if message_id == "handoff-1" else None
+    ))
+    monkeypatch.setattr(storage, "record_audit_event", lambda *args: None)
+
+    response = client.post(
+        "/internal/research/claims/capacity/synthesize-reviewed-report",
+        headers={"Authorization": "Bearer ai-three-secret"},
+        json={"review_message_ids": ["review-return-1"]},
+    )
+    assert response.status_code == 200
+    report = response.json()["report"]
+    assert report["review_count"] == 1
+    assert report["synthesis"]["disagreements"] == ["Sources use different units."]
+    assert report["verified"] is False
+
+
+def test_ai3_report_synthesis_rejects_unacknowledged_review(client, monkeypatch):
+    from app import storage
+
+    monkeypatch.setenv("CEZEL_AI_3_TOKEN", "ai-three-secret")
+    monkeypatch.setattr(storage, "compare_research_claims", lambda key: {
+        "claim_key": key, "evidence_count": 1, "entries": [{"value": 12, "url": "https://example.com"}]
+    })
+    monkeypatch.setattr(storage, "get_core_message", lambda message_id: {
+        "sender_core": "AI-1", "recipient_core": "AI-3", "status": "pending",
+        "payload": {"message_type": "research_independent_review_result", "claim_key": "capacity",
+                    "original_message_id": "handoff-1"},
+    })
+    response = client.post(
+        "/internal/research/claims/capacity/synthesize-reviewed-report",
+        headers={"Authorization": "Bearer ai-three-secret"},
+        json={"review_message_ids": ["review-return-1"]},
+    )
+    assert response.status_code == 409
