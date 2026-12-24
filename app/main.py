@@ -1918,6 +1918,27 @@ def create_knowledge_review_synthesis_snapshot(node_id: str) -> dict[str, object
     return {"snapshot": snapshot, "created": created, "idempotent": not created}
 
 
+@app.get("/internal/knowledge/nodes/{node_id}/review-synthesis/compare", dependencies=[Depends(require_token)])
+def compare_knowledge_review_synthesis_snapshots(
+    node_id: str, before_snapshot_id: str, after_snapshot_id: str
+) -> dict[str, object]:
+    summary = storage.summarize_knowledge_conflicts(node_id, 100)
+    if summary is None:
+        raise HTTPException(status_code=404, detail="Knowledge node not found")
+    if summary["node"]["node_type"] != "research_claim":
+        raise HTTPException(status_code=422, detail="Snapshot comparison requires a research_claim node")
+    if not before_snapshot_id or len(before_snapshot_id) > 100 or not after_snapshot_id or len(after_snapshot_id) > 100:
+        raise HTTPException(status_code=422, detail="Snapshot IDs must be 1–100 characters")
+    snapshots = storage.list_knowledge_review_syntheses(node_id, 100)
+    indexed = {item["snapshot_id"]: item for item in snapshots}
+    before = indexed.get(before_snapshot_id)
+    after = indexed.get(after_snapshot_id)
+    if before is None or after is None:
+        raise HTTPException(status_code=404, detail="One or both snapshots were not found for this claim")
+    from app.knowledge_snapshot_diff import compare_snapshots
+    return compare_snapshots(before, after)
+
+
 @app.get("/internal/knowledge/nodes/{node_id}/review-synthesis/history", dependencies=[Depends(require_token)])
 def get_knowledge_review_synthesis_history(node_id: str, limit: int = 50) -> dict[str, object]:
     summary = storage.summarize_knowledge_conflicts(node_id, 100)
