@@ -1096,3 +1096,17 @@ def test_intelligence_blueprint_rejects_invalid_mode(client):
         json={"mode": "automatic_magic", "objective": "Assess the prototype"},
     )
     assert response.status_code == 422
+
+
+def test_core_message_cannot_be_acknowledged_twice(client, monkeypatch):
+    monkeypatch.setenv("CEZEL_AI_1_TOKEN", "ai-one-secret")
+    monkeypatch.setenv("CEZEL_AI_2_TOKEN", "ai-two-secret")
+    sent = client.post(
+        "/internal/cores/AI-2/messages",
+        headers={"Authorization": "Bearer ai-one-secret"},
+        json={"sender_core": "AI-1", "payload": {"item": "once"}},
+    ).json()["message"]
+    url = f"/internal/cores/AI-2/messages/{sent['message_id']}/ack"
+    headers = {"Authorization": "Bearer ai-two-secret"}
+    assert client.post(url, headers=headers).status_code == 200
+    assert client.post(url, headers=headers).status_code == 409
