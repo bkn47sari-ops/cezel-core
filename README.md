@@ -20,6 +20,7 @@ CEZEL AI Evolution: the private-first API foundation for the CEZEL AI ecosystem.
 - Research Source Policy at `POST /internal/research/source-policy`: fail-closed HTTPS and exact-host allowlist check configured through `CEZEL_RESEARCH_ALLOWED_HOSTS`.
 - Research DNS Preflight at `POST /internal/research/source-dns-check`: resolves only allowlisted hosts and rejects private, reserved, or otherwise non-global IP answers. It does not fetch content.
 - Research HTML Extractor at `POST /internal/research/extract-html`: extracts bounded visible text from caller-supplied HTML for an allowlisted source URL. It does not fetch the URL, retain raw HTML, or verify claims.
+- Research Fetcher at `POST /internal/research/fetch`: retrieves up to 1 MB of HTML from an exact allowlisted HTTPS host, pins the socket to a vetted public DNS address, verifies TLS against the hostname, rejects redirects, and extracts bounded visible text.
 - Deterministic intelligence blueprint endpoint at `POST /internal/intelligence/blueprint`, with per-core input/output contracts, validation requirements, and explicit non-execution status. This structures work but does not call a model.
 - Pluggable inference boundary: `CEZEL_INFERENCE_BACKEND=package.module:function` loads an explicitly installed backend; responses are schema-checked. No model or provider is bundled.
 - Pluggable cooperative worker runner (`python -m worker.runner`) loads an explicitly configured executor before claiming tasks; no model or default executor is bundled.
