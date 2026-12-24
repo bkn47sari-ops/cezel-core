@@ -94,6 +94,15 @@ def health() -> dict[str, str]:
     return {"status": "ok", "service": "cezel-native-api", "version": "0.2.0"}
 
 
+@app.get("/ready")
+def readiness() -> dict[str, str]:
+    try:
+        storage.check_connection()
+    except Exception:
+        raise HTTPException(status_code=503, detail="Database is not ready")
+    return {"status": "ready", "database": "available"}
+
+
 @app.get("/internal/models", dependencies=[Depends(require_token)])
 def models() -> dict[str, object]:
     return {
