@@ -38,10 +38,10 @@ A deployment manifest remains intentionally absent until durable database suppor
 
 ## Planned production work
 
-1. Add a PostgreSQL-backed storage adapter and migration strategy.
+1. Add versioned database migrations and backup/restore procedures for PostgreSQL.
 2. Add separate scoped credentials/roles for administrators and each AI core.
 3. Add a protected web administration panel.
-4. Run tests in CI and verify the deployment health endpoint.
+4. Complete CI verification and a live PostgreSQL deployment test.
 5. Connect an approved inference backend only after security and privacy review.
 
 The project does not claim to contain or train its own foundation model yet.
