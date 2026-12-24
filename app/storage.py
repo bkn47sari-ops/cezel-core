@@ -153,8 +153,8 @@ def _migration_plan() -> dict[int, tuple[str, ...]]:
                 created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
                 UNIQUE(canonical_url, content_sha256)
             )""",
-            """CREATE TABLE IF NOT EXISTS research_claims (
-                id INTEGER PRIMARY KEY AUTOINCREMENT,
+            f"""CREATE TABLE IF NOT EXISTS research_claims (
+                id {id_type},
                 evidence_id TEXT NOT NULL REFERENCES research_evidence(evidence_id) ON DELETE CASCADE,
                 claim_key TEXT NOT NULL,
                 value_json TEXT NOT NULL,
