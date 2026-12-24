@@ -198,3 +198,17 @@ This is still not an HTTP fetcher. DNS answers can change after preflight.
 A future downloader must pin a vetted address for the connection, retain
 hostname-based TLS verification, re-check every redirect (or disable
 redirects), and enforce strict time, response-size, and content-type limits.
+
+
+## Research HTML Extraction v1
+
+AI-3 can submit HTML to `POST /internal/research/extract-html` for bounded
+visible-text extraction. The URL must pass the exact HTTPS hostname allowlist.
+Scripts, styles, embedded SVG, templates, and embedded objects are excluded.
+Input HTML is capped at 1 MB and extracted text at 20,000 characters.
+Audit records contain the extracted character count, not the submitted content.
+
+This endpoint does not download the URL. The caller supplies the HTML, and the
+returned text is unverified evidence. A future network fetcher remains disabled
+until it can pin vetted DNS addresses during the connection, preserve TLS
+hostname verification, disable redirects, and enforce streaming size/time limits.
