@@ -1186,3 +1186,52 @@ def test_self_evaluation_never_claims_factual_accuracy(client):
     body = response.json()
     assert body["score"] == 100
     assert any("does not measure" in item for item in body["limitations"])
+
+
+
+def test_adaptive_improvement_tracks_repeated_structural_patterns(client):
+    payload = {
+        "summary": "Incomplete output",
+        "assumptions": ["Assumption"],
+        "reasoning_steps": ["Step"],
+        "claims": {},
+        "open_questions": [],
+    }
+    reports = []
+    for _ in range(3):
+        response = client.post(
+            "/internal/adaptive-improvement/AI-1/result",
+            headers=auth(),
+            json=payload,
+        )
+        assert response.status_code == 200
+        reports.append(response.json()["improvement"])
+
+    last = reports[-1]
+    assert last["status"] == "improvement_needed"
+    assert "traceability_signal" in last["recurring_patterns"]
+    assert "uncertainty_and_risk_reporting" in last["recurring_patterns"]
+    assert last["execution"] == "not_started"
+    assert any("not modified automatically" in item for item in last["limitations"])
+
+
+def test_adaptive_improvement_requires_core_authentication(client, monkeypatch):
+    monkeypatch.setenv("CEZEL_AI_2_TOKEN", "ai-two-secret")
+    response = client.post(
+        "/internal/adaptive-improvement/AI-2/result",
+        json={"summary": "x"},
+    )
+    assert response.status_code == 401
+    allowed = client.post(
+        "/internal/adaptive-improvement/AI-2/result",
+        headers={"Authorization": "Bearer ai-two-secret"},
+        json={
+            "summary": "Build",
+            "design": "Layered",
+            "implementation_steps": ["Implement"],
+            "tests": ["Unit test"],
+            "risks": ["Timeout"],
+        },
+    )
+    assert allowed.status_code == 200
+    assert allowed.json()["improvement"]["status"] == "no_structural_issue_detected"
