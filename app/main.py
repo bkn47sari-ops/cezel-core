@@ -9,7 +9,7 @@ from fastapi import Depends, FastAPI, Header, HTTPException
 from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field
 
-from app import storage
+from app import inference, storage
 
 Core = Literal["AI-1", "AI-2", "AI-3"]
 
@@ -143,8 +143,9 @@ def models() -> dict[str, object]:
             {"id": "AI-2", "role": "software, coding and engineering"},
             {"id": "AI-3", "role": "research, creativity and strategy"},
         ],
-        "provider": os.getenv("CEZEL_MODEL_PROVIDER", "none"),
-        "inference_ready": False,
+        "provider": "self_hosted_or_custom",
+        "inference": inference.backend_status(),
+        "inference_ready": inference.backend_status()["ready"],
     }
 
 
@@ -302,11 +303,15 @@ def cancel_task(task_id: str) -> dict[str, object]:
 
 
 @app.post("/internal/chat", dependencies=[Depends(require_token)])
-def chat(request: ChatRequest) -> dict[str, str]:
-    raise HTTPException(
-        status_code=503,
-        detail="No inference model is configured. Connect an approved model backend before using chat.",
-    )
+def chat(request: ChatRequest) -> dict[str, object]:
+    try:
+        return inference.generate(request.core, request.message)
+    except inference.InferenceConfigurationError as exc:
+        raise HTTPException(status_code=503, detail=str(exc))
+    except (TypeError, ValueError):
+        raise HTTPException(status_code=502, detail="Inference backend returned an invalid response")
+    except Exception:
+        raise HTTPException(status_code=502, detail="Inference backend request failed")
 
 
 @app.get("/internal/memory/{core}")
