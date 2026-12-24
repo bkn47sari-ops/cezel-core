@@ -289,3 +289,10 @@ analysis and does not call an AI model.
 The research claim comparison endpoint includes an evidence_quality summary with a deterministic score for each evidence record. The 100-point rubric checks HTTPS URL shape (20), title (20), publisher label (15), parseable publication date (15), a valid SHA-256 content fingerprint (15), and a stored excerpt whose status is textual_value_match (15).
 
 This score measures metadata completeness and traceability only. It does not measure publisher reputation, organizational independence, semantic support, or factual accuracy. Publisher and date fields remain caller-supplied metadata.
+
+
+## Claim Contradiction Analysis v1
+
+The AI-3 claim comparison endpoint adds deterministic contradiction analysis. It groups submitted structured values, counts evidence records and distinct hostnames for each value, and summarizes stored excerpt statuses. Multiple structured values are reported as conflicting submissions; the engine never chooses a winner.
+
+The analysis does not detect paraphrases, negation, contextual disagreement, or semantic contradictions. A literal text match is not proof of support or truth, and different hostnames do not prove organizational independence. The response always sets winner to null, verified to false, and semantic_analysis_performed to false.
