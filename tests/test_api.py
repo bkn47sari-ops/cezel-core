@@ -2607,3 +2607,43 @@ def test_knowledge_review_synthesis_snapshot_history_validates_limit(client):
         f"/internal/knowledge/nodes/{claim}/review-synthesis/history?limit=101", headers=auth()
     )
     assert response.status_code == 422
+
+
+
+def test_knowledge_review_snapshot_compare_endpoint(client):
+    claim = client.post("/internal/knowledge/nodes", headers=auth(), json={
+        "node_type": "research_claim", "label": "Comparison claim", "external_ref": "comparison-claim"
+    }).json()["node"]["node_id"]
+    base = {
+        "node_id": claim, "status": "awaiting_reviews", "review_count": 1,
+        "core_coverage": ["AI-1"], "missing_cores": ["AI-2", "AI-3"],
+        "all_cores_submitted": False, "agreements": [{"text": "A", "count": 1}],
+        "disagreements": [], "missing_context": [], "caveats": [],
+        "average_confidence": 0.5, "semantic_consensus_assessed": False,
+        "factual_accuracy_verified": False,
+    }
+    newer = {**base, "review_count": 2, "core_coverage": ["AI-1", "AI-2"],
+             "agreements": [{"text": "A", "count": 2}, {"text": "B", "count": 1}],
+             "average_confidence": 0.7}
+    storage.save_knowledge_review_synthesis("snapshot-before", claim, "fingerprint-before", base)
+    storage.save_knowledge_review_synthesis("snapshot-after", claim, "fingerprint-after", newer)
+
+    response = client.get(
+        f"/internal/knowledge/nodes/{claim}/review-synthesis/compare",
+        params={"before_snapshot_id": "snapshot-before", "after_snapshot_id": "snapshot-after"},
+        headers=auth(),
+    )
+    assert response.status_code == 200
+    body = response.json()
+    assert body["review_count"]["delta"] == 1
+    assert body["core_coverage"]["added"] == ["AI-2"]
+    assert body["feedback"]["agreements"]["added"] == [{"text": "B", "count": 1}]
+    assert body["feedback"]["agreements"]["count_changed"] == [
+        {"text": "A", "before": 1, "after": 2}
+    ]
+    missing = client.get(
+        f"/internal/knowledge/nodes/{claim}/review-synthesis/compare",
+        params={"before_snapshot_id": "missing", "after_snapshot_id": "snapshot-after"},
+        headers=auth(),
+    )
+    assert missing.status_code == 404
