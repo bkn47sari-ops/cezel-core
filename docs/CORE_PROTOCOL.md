@@ -114,3 +114,17 @@ This is a task-structuring and validation scaffold, not model reasoning.
 It does not dispatch tasks, execute code, prove claims, or guarantee results.
 Actual model inference remains unavailable until an explicit backend is
 configured and tested.
+
+
+## Core Validation Engine v1
+
+Each core can submit a structured result to
+`POST /internal/validation/{core}/result`. The matching core credential (or
+administrator credential) is required. The validator checks required fields
+from that core's output contract, selected field types, finite JSON values,
+and a 64 KiB payload limit. It returns accepted/rejected status, errors, and
+warnings. Validation metadata is audited.
+
+An accepted result means only that the checked structure passed these rules.
+It does not establish factual accuracy, source authenticity, mathematical
+correctness, or sound reasoning. Consequential outputs still require review.
