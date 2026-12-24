@@ -52,3 +52,40 @@ def test_research_evidence_claim_comparison_flags_conflicting_submitted_values(t
     assert comparison["status"] == "conflicting_submitted_values"
     assert comparison["evidence_count"] == 2
     assert comparison["verified"] is False
+
+
+def test_research_claim_assessment_requires_exact_excerpt_and_value(tmp_path, monkeypatch):
+    monkeypatch.setattr(storage, "DATABASE_URL", "")
+    monkeypatch.setattr(storage, "DB_PATH", str(tmp_path / "evidence-assessment.db"))
+    storage.initialize()
+    storage.save_research_evidence(
+        "evidence-check",
+        "https://research.example.org/report",
+        "Capacity report",
+        "Research Lab",
+        None,
+        "hash-check",
+        "The measured capacity reached 42 gigawatt hours in 2026.",
+        {"capacity": 42},
+    )
+
+    matched = storage.assess_research_claim_evidence(
+        "evidence-check", "capacity",
+        "The measured capacity reached 42 gigawatt hours in 2026.",
+    )
+    assert matched["support_status"] == "textual_value_match"
+    assert matched["evidence_excerpt"].startswith("The measured")
+    assert matched["verified"] is False
+
+    missing_value = storage.assess_research_claim_evidence(
+        "evidence-check", "capacity",
+        "The measured capacity reached 39 gigawatt hours in 2026.",
+    )
+    assert missing_value["support_status"] == "excerpt_not_found"
+    assert missing_value["evidence_excerpt"] is None
+
+    unsupported = storage.assess_research_claim_evidence(
+        "evidence-check", "capacity",
+        "The measured capacity reached 42 megawatt hours.",
+    )
+    assert unsupported["support_status"] == "excerpt_not_found"
