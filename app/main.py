@@ -12,7 +12,7 @@ from fastapi import Depends, FastAPI, Header, HTTPException
 from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field
 
-from app import adaptive_improvement, aggregation, inference, intelligence, orchestrator, research, research_access, research_dns, research_fetch, research_reader, self_evaluation, storage, validation
+from app import adaptive_improvement, aggregation, inference, intelligence, orchestrator, research, research_access, research_dns, research_fetch, research_reader, research_intelligence, self_evaluation, storage, validation
 
 Core = Literal["AI-1", "AI-2", "AI-3"]
 
@@ -912,7 +912,7 @@ def compare_research_claims(
     require_core_token("AI-3", authorization)
     if len(claim_key) > 200:
         raise HTTPException(status_code=422, detail="Claim key is too long")
-    return {"comparison": storage.compare_research_claims(claim_key)}
+    comparison = storage.compare_research_claims(claim_key)\n    comparison["source_independence"] = research_intelligence.analyze_source_independence(comparison["entries"])\n    return {"comparison": comparison}
 
 
 @app.get("/internal/audit", dependencies=[Depends(require_token)])
