@@ -39,6 +39,10 @@ class TaskPlanRequest(BaseModel):
     constraints: list[str] = Field(default_factory=list, max_length=20)
 
 
+class WorkerClaimRequest(BaseModel):
+    worker_id: str = Field(min_length=3, max_length=80, pattern=r"^[a-zA-Z0-9._-]+$")
+
+
 class MemoryWrite(BaseModel):
     core: Core
     key: str = Field(min_length=1, max_length=120)
@@ -71,6 +75,14 @@ def require_token(authorization: str | None = Header(default=None)) -> None:
         raise HTTPException(status_code=503, detail="API authentication is not configured")
     if not _matches_token(authorization, expected):
         raise HTTPException(status_code=401, detail="Invalid or missing bearer token")
+
+
+def require_worker_token(authorization: str | None = Header(default=None)) -> None:
+    expected = os.getenv("CEZEL_WORKER_TOKEN", "")
+    if not expected:
+        raise HTTPException(status_code=503, detail="Worker authentication is not configured")
+    if not _matches_token(authorization, expected):
+        raise HTTPException(status_code=401, detail="Invalid worker bearer token")
 
 
 def require_core_token(core: Core, authorization: str | None) -> None:
@@ -153,7 +165,7 @@ def plan_task(request: TaskPlanRequest) -> dict[str, object]:
 
 @app.get("/internal/tasks", dependencies=[Depends(require_token)])
 def get_tasks(
-    status: Literal["planned_not_dispatched", "queued_waiting_for_worker", "cancelled"] | None = None,
+    status: Literal["planned_not_dispatched", "queued_waiting_for_worker", "worker_claimed", "cancelled"] | None = None,
     limit: int = 100,
 ) -> dict[str, object]:
     return {"tasks": storage.list_tasks(status, limit)}
@@ -184,6 +196,19 @@ def queue_task(task_id: str) -> dict[str, object]:
         "task": task,
         "execution": "not_started",
         "message": "Task is queued and waiting for a worker. No model has been called.",
+    }
+
+
+@app.post("/internal/worker/claim", dependencies=[Depends(require_worker_token)])
+def worker_claim(request: WorkerClaimRequest) -> dict[str, object]:
+    task = storage.claim_next_task(request.worker_id, lease_seconds=120)
+    if task is None:
+        return {"task": None, "status": "idle", "message": "No queued task is currently available."}
+    storage.record_audit_event("task.claim", request.worker_id, task["assigned_core"], task["task_id"])
+    return {
+        "task": task,
+        "execution": "not_started",
+        "message": "Task lease acquired. Inference and task execution have not started.",
     }
 
 
