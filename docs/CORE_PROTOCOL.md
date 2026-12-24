@@ -478,3 +478,20 @@ This is a structured relationship store, not a semantic reasoning engine.
 It does not extract entities, infer relationships, traverse multiple hops,
 resolve contradictions, or verify facts. Metadata should contain compact
 attributes and references, never credentials or raw source documents.
+
+
+### Knowledge Graph v2: source synchronization
+
+Administrators can synchronize a stored research record with
+`POST /internal/knowledge/sync/research-evidence/{evidence_id}`. The endpoint
+creates or reuses a stable evidence node, creates or reuses claim nodes, and
+connects them. A `supports` relation is emitted only when the stored textual
+assessment is `textual_value_match`; all other claim states use `references`.
+This is a record of the existing textual assessment, not a truth judgment.
+
+Consensus history can be synchronized through
+`POST /internal/knowledge/sync/consensus/{decision_id}`. It creates or reuses
+a decision node and evaluation nodes and connects them with `produced` edges.
+Both synchronization operations use deterministic identifiers and can be
+repeated without duplicating nodes or edges. They require administrator
+authentication, are audited, and do not call a model.

@@ -1676,3 +1676,96 @@ def knowledge_neighborhood(node_id: str, limit: int = 50) -> dict[str, object]:
     if result is None:
         raise HTTPException(status_code=404, detail="Knowledge node not found")
     return result
+
+
+def _sync_knowledge_node(node_type: str, label: str, external_ref: str, metadata: dict[str, object]) -> tuple[dict[str, object], bool]:
+    existing = storage.get_knowledge_node_by_external_ref(node_type, external_ref)
+    if existing is not None:
+        return existing, False
+    node_id = str(uuid.uuid5(uuid.NAMESPACE_URL, f"cezel-knowledge:{node_type}:{external_ref}"))
+    created = storage.create_knowledge_node(node_id, node_type, label[:300], external_ref[:500], metadata)
+    if created is not None:
+        return created, True
+    existing = storage.get_knowledge_node_by_external_ref(node_type, external_ref)
+    if existing is None:
+        raise HTTPException(status_code=409, detail="Knowledge node creation conflict")
+    return existing, False
+
+
+def _sync_knowledge_edge(source_id: str, target_id: str, relation: str, metadata: dict[str, object]) -> bool:
+    edge_id = str(uuid.uuid5(uuid.NAMESPACE_URL, f"cezel-knowledge-edge:{source_id}:{target_id}:{relation}"))
+    try:
+        edge = storage.create_knowledge_edge(edge_id, source_id, target_id, relation, metadata)
+    except LookupError:
+        raise HTTPException(status_code=409, detail="Knowledge graph endpoint node disappeared during synchronization")
+    return edge is not None
+
+
+@app.post("/internal/knowledge/sync/research-evidence/{evidence_id}", dependencies=[Depends(require_token)])
+def sync_research_evidence_to_knowledge(evidence_id: str) -> dict[str, object]:
+    evidence = storage.get_research_evidence(evidence_id)
+    if evidence is None:
+        raise HTTPException(status_code=404, detail="Research evidence not found")
+    evidence_node, evidence_created = _sync_knowledge_node(
+        "evidence",
+        evidence.get("title") or evidence_id,
+        evidence_id,
+        {"content_sha256": evidence.get("content_sha256"), "publisher": evidence.get("publisher"),
+         "canonical_url": evidence.get("canonical_url")},
+    )
+    claim_nodes = []
+    created_nodes = int(evidence_created)
+    created_edges = 0
+    for claim in evidence.get("claim_evidence", []):
+        claim_key = " ".join(str(claim.get("claim_key", "")).casefold().split())
+        if not claim_key:
+            continue
+        claim_node, was_created = _sync_knowledge_node(
+            "research_claim", claim_key, claim_key, {"origin": "research_evidence_sync"})
+        created_nodes += int(was_created)
+        relation = "supports" if claim.get("support_status") == "textual_value_match" else "references"
+        created_edges += int(_sync_knowledge_edge(
+            evidence_node["node_id"], claim_node["node_id"], relation,
+            {"support_status": claim.get("support_status") or "unassessed"},
+        ))
+        claim_nodes.append({"node_id": claim_node["node_id"], "claim_key": claim_key, "relation": relation})
+    storage.record_audit_event("knowledge.research_evidence_synced", "admin", "AI-3", evidence_id)
+    return {"evidence_node_id": evidence_node["node_id"], "claims": claim_nodes,
+            "created_nodes": created_nodes, "created_edges": created_edges,
+            "idempotent": created_nodes == 0 and created_edges == 0,
+            "limitations": ["A supports edge records a prior textual check only; it does not verify factual truth."]}
+
+
+@app.post("/internal/knowledge/sync/consensus/{decision_id}", dependencies=[Depends(require_token)])
+def sync_consensus_to_knowledge(decision_id: str, limit: int = 100) -> dict[str, object]:
+    if not decision_id or len(decision_id) > 120:
+        raise HTTPException(status_code=422, detail="Decision ID must be 1–120 characters")
+    if limit < 1 or limit > 100:
+        raise HTTPException(status_code=422, detail="Limit must be between 1 and 100")
+    evaluations = storage.list_consensus_evaluations(decision_id, limit)
+    if not evaluations:
+        raise HTTPException(status_code=404, detail="No consensus evaluations found")
+    decision_node, decision_created = _sync_knowledge_node(
+        "decision", decision_id, decision_id, {"origin": "consensus_history_sync"})
+    created_nodes = int(decision_created)
+    created_edges = 0
+    evaluation_nodes = []
+    for evaluation in evaluations:
+        evaluation_id = evaluation["evaluation_id"]
+        result = evaluation.get("consensus", {})
+        node, was_created = _sync_knowledge_node(
+            "consensus_evaluation", f"Consensus {decision_id}", evaluation_id,
+            {"decision_id": decision_id, "status": result.get("status"),
+             "votes": result.get("votes"), "verified": False},
+        )
+        created_nodes += int(was_created)
+        created_edges += int(_sync_knowledge_edge(
+            decision_node["node_id"], node["node_id"], "produced",
+            {"evaluation_id": evaluation_id},
+        ))
+        evaluation_nodes.append(node["node_id"])
+    storage.record_audit_event("knowledge.consensus_synced", "admin", "admin", decision_id)
+    return {"decision_node_id": decision_node["node_id"], "evaluation_node_ids": evaluation_nodes,
+            "created_nodes": created_nodes, "created_edges": created_edges,
+            "idempotent": created_nodes == 0 and created_edges == 0,
+            "verified": False}

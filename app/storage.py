@@ -1155,3 +1155,15 @@ def get_knowledge_neighborhood(node_id, limit=50):
         return item
     return {"node":result_node,"outgoing":[unpack(x) for x in outgoing],
             "incoming":[unpack(x) for x in incoming],"traversal_depth":1}
+
+
+def get_knowledge_node_by_external_ref(node_type, external_ref):
+    with connect() as db:
+        row = _execute(db, """SELECT node_id, node_type, label, external_ref, metadata_json, created_at
+            FROM knowledge_nodes WHERE node_type = ? AND external_ref = ?""",
+            (node_type, external_ref)).fetchone()
+    if row is None:
+        return None
+    item = dict(row)
+    item["metadata"] = json.loads(item.pop("metadata_json"))
+    return item

@@ -2252,3 +2252,43 @@ def test_knowledge_graph_rejects_missing_nodes_and_oversized_metadata(client):
         "node_type":"evidence","label":"Large metadata","metadata":{"blob":"x"*9000}})
     assert missing.status_code==404
     assert oversized.status_code==413
+
+
+def test_knowledge_sync_research_evidence_is_idempotent(client, monkeypatch):
+    evidence = {
+        "evidence_id": "ev-sync-1", "title": "Example source", "publisher": "Publisher",
+        "canonical_url": "https://example.com/a", "content_sha256": "a" * 64,
+        "claim_evidence": [
+            {"claim_key": "claim one", "support_status": "textual_value_match"},
+            {"claim_key": "claim two", "support_status": "unassessed"},
+        ],
+    }
+    monkeypatch.setattr(storage, "get_research_evidence", lambda _id: evidence)
+    first = client.post("/internal/knowledge/sync/research-evidence/ev-sync-1", headers=auth())
+    second = client.post("/internal/knowledge/sync/research-evidence/ev-sync-1", headers=auth())
+    assert first.status_code == 200 and second.status_code == 200
+    assert first.json()["created_nodes"] == 3
+    assert first.json()["created_edges"] == 2
+    assert second.json()["idempotent"] is True
+    graph = client.get(f"/internal/knowledge/nodes/{first.json()['evidence_node_id']}/neighborhood", headers=auth())
+    assert len(graph.json()["outgoing"]) == 2
+
+
+def test_knowledge_sync_consensus_history_is_idempotent(client, monkeypatch):
+    evaluations = [
+        {"evaluation_id": "eval-sync-1", "consensus": {"status": "consensus", "votes": 3}},
+        {"evaluation_id": "eval-sync-2", "consensus": {"status": "no_consensus", "votes": 2}},
+    ]
+    monkeypatch.setattr(storage, "list_consensus_evaluations", lambda _id, _limit: evaluations)
+    first = client.post("/internal/knowledge/sync/consensus/decision-1", headers=auth())
+    second = client.post("/internal/knowledge/sync/consensus/decision-1", headers=auth())
+    assert first.status_code == 200 and second.status_code == 200
+    assert first.json()["created_nodes"] == 3
+    assert first.json()["created_edges"] == 2
+    assert second.json()["idempotent"] is True
+
+
+def test_knowledge_sync_rejects_missing_research_evidence(client, monkeypatch):
+    monkeypatch.setattr(storage, "get_research_evidence", lambda _id: None)
+    response = client.post("/internal/knowledge/sync/research-evidence/not-found", headers=auth())
+    assert response.status_code == 404
