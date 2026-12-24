@@ -1235,3 +1235,41 @@ def test_adaptive_improvement_requires_core_authentication(client, monkeypatch):
     )
     assert allowed.status_code == 200
     assert allowed.json()["improvement"]["status"] == "no_structural_issue_detected"
+
+
+
+def test_research_endpoint_is_ai3_authenticated_and_audited(client, monkeypatch):
+    monkeypatch.setenv("CEZEL_AI_3_TOKEN", "ai-three-secret")
+    payload = {
+        "objective": "Compare two submitted energy studies",
+        "sources": [{
+            "title": "Study A",
+            "url": "https://example.org/study",
+            "publisher": "Example Lab",
+            "published_at": "2026-01-01",
+            "excerpt": "Submitted text, not verified.",
+            "claims": {"capacity": 100},
+        }],
+    }
+    denied = client.post("/internal/research/analyze", json=payload)
+    assert denied.status_code == 401
+    accepted = client.post(
+        "/internal/research/analyze",
+        headers={"Authorization": "Bearer ai-three-secret"},
+        json=payload,
+    )
+    assert accepted.status_code == 200
+    body = accepted.json()
+    assert body["execution"] == "metadata_analysis_only"
+    assert body["report"]["source_count"] == 1
+    events = client.get("/internal/audit", headers=auth()).json()["events"]
+    assert any(event["event_type"] == "research.evidence_map_created" for event in events)
+
+
+def test_research_endpoint_limits_source_count(client):
+    response = client.post(
+        "/internal/research/analyze",
+        headers=auth(),
+        json={"objective": "Too many sources", "sources": [{"url": "https://example.org"}] * 31},
+    )
+    assert response.status_code == 422
