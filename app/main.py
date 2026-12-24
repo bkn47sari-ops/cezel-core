@@ -87,6 +87,19 @@ class ResearchFetchStoreRequest(BaseModel):
 
 
 
+
+class ResearchIndependentReview(BaseModel):
+    summary: str = Field(min_length=1, max_length=2000)
+    agreements: list[str] = Field(default_factory=list, max_length=20)
+    disagreements: list[str] = Field(default_factory=list, max_length=20)
+    unsupported_conclusions: list[str] = Field(default_factory=list, max_length=20)
+    missing_context: list[str] = Field(default_factory=list, max_length=20)
+    caveats: list[str] = Field(default_factory=list, max_length=20)
+    evidence_ids: list[str] = Field(default_factory=list, max_length=8)
+    confidence: float = Field(ge=0.0, le=1.0)
+    verified: Literal[False] = False
+
+
 class ResearchClaimEvidenceRequest(BaseModel):
     claim_key: str = Field(min_length=1, max_length=200)
     excerpt: str = Field(min_length=1, max_length=1000)
@@ -997,6 +1010,64 @@ def handoff_research_claim_to_ai1(
         "verified": False,
         "note": "AI-1 must read the message using its own credential; no model was called.",
     }
+
+
+
+@app.post("/internal/research/reviews/{message_id}")
+def submit_ai1_research_review(
+    message_id: str,
+    request: ResearchIndependentReview,
+    authorization: str | None = Header(default=None),
+) -> dict[str, object]:
+    require_core_token("AI-1", authorization)
+    message = storage.get_core_message(message_id)
+    if (
+        message is None
+        or message["sender_core"] != "AI-3"
+        or message["recipient_core"] != "AI-1"
+        or message["payload"].get("message_type") != "research_independent_review_request"
+    ):
+        raise HTTPException(status_code=404, detail="Research handoff not found")
+    if message["status"] != "acknowledged":
+        raise HTTPException(status_code=409, detail="AI-1 must acknowledge the handoff before submitting a review")
+    allowed_evidence_ids = {
+        str(item.get("evidence_id"))
+        for item in message["payload"].get("evidence", [])
+        if item.get("evidence_id")
+    }
+    if any(evidence_id not in allowed_evidence_ids for evidence_id in request.evidence_ids):
+        raise HTTPException(status_code=422, detail="Review references evidence outside the handoff")
+    saved = storage.create_research_review(
+        message_id=message_id,
+        claim_key=str(message["payload"].get("claim_key", "")),
+        review=request.model_dump(),
+    )
+    if saved is None:
+        raise HTTPException(status_code=409, detail="A review has already been submitted for this handoff")
+    storage.record_audit_event(
+        "research.ai1_review_submitted",
+        _core_actor_scope("AI-1", authorization),
+        "AI-1",
+        message_id,
+    )
+    return {
+        "review": saved,
+        "execution": "review_recorded",
+        "verified": False,
+        "note": "This is an AI-1-submitted assessment, not factual verification or a model execution receipt.",
+    }
+
+
+@app.get("/internal/research/reviews/{message_id}")
+def get_ai1_research_review(
+    message_id: str,
+    authorization: str | None = Header(default=None),
+) -> dict[str, object]:
+    require_core_token("AI-1", authorization)
+    saved = storage.get_research_review(message_id)
+    if saved is None:
+        raise HTTPException(status_code=404, detail="Research review not found")
+    return {"review": saved, "verified": False}
 
 
 @app.post("/internal/research/claims/{claim_key}/contextual-analysis")
