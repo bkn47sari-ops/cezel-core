@@ -746,7 +746,7 @@ def save_research_evidence(
     with connect() as db:
         claim_rows = _execute(
             db,
-            "SELECT claim_key, value_json FROM research_claims WHERE evidence_id = ? ORDER BY claim_key",
+            "SELECT claim_key, value_json, evidence_excerpt, support_status FROM research_claims WHERE evidence_id = ? ORDER BY claim_key",
             (result["evidence_id"],),
         ).fetchall()
     result["claims"] = {
@@ -787,6 +787,10 @@ def get_research_evidence(evidence_id: str) -> dict[str, Any] | None:
         ).fetchall()
     result = dict(row)
     result["claims"] = {item["claim_key"]: json.loads(item["value_json"]) for item in claims}
+    result["claim_evidence"] = [
+        {"claim_key": item["claim_key"], "support_status": item["support_status"], "evidence_excerpt": item["evidence_excerpt"]}
+        for item in claims
+    ]
     return result
 
 
@@ -796,7 +800,7 @@ def compare_research_claims(claim_key: str) -> dict[str, Any]:
         rows = _execute(
             db,
             """SELECT e.evidence_id, e.canonical_url, e.title, e.publisher,
-                      c.value_json
+                      c.value_json, c.evidence_excerpt, c.support_status
                FROM research_claims c
                JOIN research_evidence e ON e.evidence_id = c.evidence_id
                WHERE c.claim_key = ? ORDER BY e.created_at ASC""",
@@ -809,6 +813,8 @@ def compare_research_claims(claim_key: str) -> dict[str, Any]:
             "title": row["title"],
             "publisher": row["publisher"],
             "value": json.loads(row["value_json"]),
+            "support_status": row["support_status"],
+            "evidence_excerpt": row["evidence_excerpt"],
         }
         for row in rows
     ]
