@@ -51,9 +51,13 @@ _HASH_RE = re.compile(r"^[a-fA-F0-9]{64}$")
 
 def assess_evidence_metadata(entry: dict) -> dict:
     """Score metadata traceability only; this is not a source credibility score."""
-    parsed = urlsplit(str(entry.get("url") or ""))
+    try:
+        parsed = urlsplit(str(entry.get("url") or ""))
+        valid_https = parsed.scheme.casefold() == "https" and bool(parsed.hostname)
+    except ValueError:
+        valid_https = False
     checks = {
-        "https_url": (parsed.scheme.casefold() == "https" and bool(parsed.hostname), 20),
+        "https_url": (valid_https, 20),
         "title_present": (bool(str(entry.get("title") or "").strip()), 20),
         "publisher_present": (bool(str(entry.get("publisher") or "").strip()), 15),
         "publication_date_parseable": (_parse_date(entry.get("published_at")), 15),
