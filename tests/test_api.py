@@ -299,3 +299,46 @@ def test_task_planner_rejects_unknown_task_type(client):
         json={"task_type": "finance", "objective": "Evaluate a proposal."},
     )
     assert response.status_code == 422
+
+
+def test_task_plan_is_persisted_and_can_be_retrieved(client):
+    created = client.post(
+        "/internal/tasks/plan",
+        headers=auth(),
+        json={
+            "task_type": "software",
+            "objective": "Design a safe task registry.",
+            "constraints": ["No model calls", "Admin approval required"],
+        },
+    )
+    assert created.status_code == 200
+    planned = created.json()
+    assert planned["status"] == "planned_not_dispatched"
+    assert planned["constraints"] == ["No model calls", "Admin approval required"]
+
+    fetched = client.get(f"/internal/tasks/{planned['task_id']}", headers=auth())
+    assert fetched.status_code == 200
+    assert fetched.json()["task"]["objective"] == "Design a safe task registry."
+    assert fetched.json()["task"]["assigned_core"] == "AI-2"
+
+
+def test_task_list_returns_persisted_tasks_and_filters_status(client):
+    client.post(
+        "/internal/tasks/plan",
+        headers=auth(),
+        json={"task_type": "research", "objective": "Research system boundaries."},
+    )
+    response = client.get("/internal/tasks?status=planned_not_dispatched", headers=auth())
+    assert response.status_code == 200
+    assert len(response.json()["tasks"]) == 1
+    assert response.json()["tasks"][0]["assigned_core"] == "AI-3"
+
+
+def test_task_detail_returns_404_for_unknown_id(client):
+    response = client.get("/internal/tasks/not-a-real-task", headers=auth())
+    assert response.status_code == 404
+
+
+def test_task_list_requires_admin_authentication(client):
+    response = client.get("/internal/tasks")
+    assert response.status_code == 401
