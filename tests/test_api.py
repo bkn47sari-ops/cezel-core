@@ -13,6 +13,7 @@ def client(tmp_path, monkeypatch):
     monkeypatch.setenv("CEZEL_AI_1_TOKEN", "")
     monkeypatch.setenv("CEZEL_AI_2_TOKEN", "")
     monkeypatch.setenv("CEZEL_AI_3_TOKEN", "")
+    monkeypatch.setenv("CEZEL_WORKER_TOKEN", "test-worker-secret")
     with TestClient(app) as test_client:
         yield test_client
 
@@ -407,3 +408,95 @@ def test_task_queue_and_cancel_are_audited(client):
     assert client.post(f"/internal/tasks/{task_id}/cancel", headers=auth()).status_code == 200
     events = client.get("/internal/audit", headers=auth()).json()["events"]
     assert [event["event_type"] for event in events[:2]] == ["task.cancel", "task.queue"]
+
+
+
+def worker_auth():
+    return {"Authorization": "Bearer test-worker-secret"}
+
+
+def test_worker_claims_oldest_queued_task_with_lease(client):
+    first = _create_analysis_task(client)
+    second = client.post(
+        "/internal/tasks/plan",
+        headers=auth(),
+        json={"task_type": "software", "objective": "Prepare an isolated worker test."},
+    ).json()["task_id"]
+    assert client.post(f"/internal/tasks/{first}/queue", headers=auth()).status_code == 200
+    assert client.post(f"/internal/tasks/{second}/queue", headers=auth()).status_code == 200
+
+    claimed = client.post(
+        "/internal/worker/claim",
+        headers=worker_auth(),
+        json={"worker_id": "worker-test-01"},
+    )
+    assert claimed.status_code == 200
+    task = claimed.json()["task"]
+    assert task["task_id"] == first
+    assert task["status"] == "worker_claimed"
+    assert task["worker_id"] == "worker-test-01"
+    assert task["attempt_count"] == 1
+    assert task["lease_expires_at"]
+    assert claimed.json()["execution"] == "not_started"
+
+
+def test_worker_cannot_claim_same_unexpired_task_twice(client):
+    task_id = _create_analysis_task(client)
+    assert client.post(f"/internal/tasks/{task_id}/queue", headers=auth()).status_code == 200
+
+    first = client.post(
+        "/internal/worker/claim",
+        headers=worker_auth(),
+        json={"worker_id": "worker-one"},
+    )
+    second = client.post(
+        "/internal/worker/claim",
+        headers=worker_auth(),
+        json={"worker_id": "worker-two"},
+    )
+    assert first.status_code == 200
+    assert second.status_code == 200
+    assert second.json()["task"] is None
+    assert second.json()["status"] == "idle"
+
+
+def test_worker_claim_requires_separate_worker_token(client):
+    response = client.post(
+        "/internal/worker/claim",
+        headers=auth(),
+        json={"worker_id": "worker-test"},
+    )
+    assert response.status_code == 401
+
+
+def test_worker_claim_fails_closed_without_worker_token(client, monkeypatch):
+    monkeypatch.setenv("CEZEL_WORKER_TOKEN", "")
+    response = client.post(
+        "/internal/worker/claim",
+        json={"worker_id": "worker-test"},
+    )
+    assert response.status_code == 503
+
+
+def test_worker_claim_rejects_invalid_worker_id(client):
+    response = client.post(
+        "/internal/worker/claim",
+        headers=worker_auth(),
+        json={"worker_id": "invalid worker id"},
+    )
+    assert response.status_code == 422
+
+
+def test_worker_claim_action_is_audited_without_credentials(client):
+    task_id = _create_analysis_task(client)
+    assert client.post(f"/internal/tasks/{task_id}/queue", headers=auth()).status_code == 200
+    response = client.post(
+        "/internal/worker/claim",
+        headers=worker_auth(),
+        json={"worker_id": "worker-audit"},
+    )
+    assert response.status_code == 200
+    events = client.get("/internal/audit", headers=auth()).json()["events"]
+    assert events[0]["event_type"] == "task.claim"
+    assert events[0]["actor_scope"] == "worker-audit"
+    assert "test-worker-secret" not in str(events)
