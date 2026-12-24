@@ -1318,14 +1318,17 @@ def submit_consensus_ballot(
         message = existing
         idempotent = True
     else:
+        # Core messages cannot be addressed to their own sender. Route AI-1's
+        # ballot to AI-2 for acknowledgement; other ballots go to AI-1.
+        recipient_core = "AI-2" if core == "AI-1" else "AI-1"
         message = storage.create_core_message(
-            message_id=message_id, sender_core=core, recipient_core="AI-1", payload=payload,
+            message_id=message_id, sender_core=core, recipient_core=recipient_core, payload=payload,
         )
         idempotent = False
     if not idempotent:
         storage.record_audit_event("consensus.ballot_submitted", core, "AI-1", decision_id)
     return {"message": message, "idempotent": idempotent, "verified": False,
-            "note": "AI-1 must acknowledge the ballot before it can be counted."}
+            "note": "The designated receiving core must acknowledge the ballot before it can be counted."}
 
 
 @app.post("/internal/consensus/{decision_id}/evaluate")
@@ -1342,7 +1345,8 @@ def evaluate_core_consensus(
     ballots = []
     for message_id in request.ballot_message_ids:
         message = storage.get_core_message(message_id)
-        if (message is None or message["recipient_core"] != "AI-1"
+        expected_recipient = "AI-2" if message and message["sender_core"] == "AI-1" else "AI-1"
+        if (message is None or message["recipient_core"] != expected_recipient
                 or message["sender_core"] not in ("AI-1", "AI-2", "AI-3")
                 or message["status"] != "acknowledged"
                 or message["payload"].get("message_type") != "consensus_ballot"
