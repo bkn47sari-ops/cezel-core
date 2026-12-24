@@ -452,3 +452,8 @@ These records are decision-history context, not automatic training data.
 An outcome label is a human-entered assessment and does not prove factual
 correctness, causation, or that the original consensus was sound. The system
 does not automatically modify models, prompts, code, or future decisions.
+
+
+## Decision outcome summary
+
+Administrators can retrieve a bounded summary of up to 100 consensus evaluations for a decision through `GET /internal/consensus/{decision_id}/outcome-summary`. The response counts human-recorded review outcomes (successful, unsuccessful, mixed, unknown). These counts describe recorded assessments only; they do not establish factual accuracy, model quality, or causal impact.

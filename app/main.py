@@ -1455,6 +1455,38 @@ def get_decision_outcome_reviews(
     }
 
 
+@app.get("/internal/consensus/{decision_id}/outcome-summary")
+def get_decision_outcome_summary(
+    decision_id: str,
+    authorization: str | None = Header(default=None),
+) -> dict[str, object]:
+    require_token(authorization)
+    if not decision_id or len(decision_id) > 120:
+        raise HTTPException(status_code=422, detail="Decision ID is invalid")
+    evaluations = storage.list_consensus_evaluations(decision_id, 100)
+    counts = {"successful": 0, "unsuccessful": 0, "mixed": 0, "unknown": 0}
+    reviewed_evaluations = 0
+    review_count = 0
+    for evaluation in evaluations:
+        reviews = storage.list_decision_reviews(evaluation["evaluation_id"])
+        if reviews:
+            reviewed_evaluations += 1
+        for review in reviews:
+            outcome = review.get("outcome")
+            if outcome in counts:
+                counts[outcome] += 1
+                review_count += 1
+    return {
+        "decision_id": decision_id,
+        "evaluation_count": len(evaluations),
+        "reviewed_evaluation_count": reviewed_evaluations,
+        "review_count": review_count,
+        "outcome_counts": counts,
+        "interpretation": "Human-recorded outcomes only; not a measure of factual accuracy or model quality.",
+        "factual_accuracy_verified": False,
+    }
+
+
 @app.post("/internal/research/claims/{claim_key}/technical-review")
 def technical_review_research_report(
     claim_key: str,

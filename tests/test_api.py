@@ -2183,3 +2183,35 @@ def test_decision_outcome_review_rejects_unknown_evaluation(client, monkeypatch)
         json={"outcome": "successful", "summary": "Outcome confirmed."},
     )
     assert response.status_code == 404
+
+
+
+def test_decision_outcome_summary_counts_human_reviews(client, monkeypatch):
+    monkeypatch.setenv("CEZEL_API_TOKEN", "admin-secret")
+    monkeypatch.setattr(storage, "list_consensus_evaluations", lambda *args: [
+        {"evaluation_id": "eval-1"}, {"evaluation_id": "eval-2"}
+    ])
+    def reviews(evaluation_id):
+        if evaluation_id == "eval-1":
+            return [{"outcome": "successful"}, {"outcome": "mixed"}]
+        return [{"outcome": "unknown"}]
+    monkeypatch.setattr(storage, "list_decision_reviews", reviews)
+    response = client.get(
+        "/internal/consensus/decision-1/outcome-summary",
+        headers={"Authorization": "Bearer admin-secret"},
+    )
+    assert response.status_code == 200
+    body = response.json()
+    assert body["evaluation_count"] == 2
+    assert body["reviewed_evaluation_count"] == 2
+    assert body["review_count"] == 3
+    assert body["outcome_counts"] == {
+        "successful": 1, "unsuccessful": 0, "mixed": 1, "unknown": 1
+    }
+    assert body["factual_accuracy_verified"] is False
+
+
+def test_decision_outcome_summary_requires_admin(client, monkeypatch):
+    monkeypatch.setenv("CEZEL_API_TOKEN", "admin-secret")
+    response = client.get("/internal/consensus/decision-1/outcome-summary")
+    assert response.status_code == 401
