@@ -164,6 +164,11 @@ def _migration_plan() -> dict[int, tuple[str, ...]]:
             "CREATE INDEX IF NOT EXISTS idx_research_evidence_url ON research_evidence(canonical_url)",
             "CREATE INDEX IF NOT EXISTS idx_research_claims_key ON research_claims(claim_key)",
         ),
+
+        11: (
+            "ALTER TABLE research_claims ADD COLUMN evidence_excerpt TEXT",
+            "ALTER TABLE research_claims ADD COLUMN support_status TEXT NOT NULL DEFAULT 'unassessed'",
+        ),
     }
 
 
@@ -815,5 +820,51 @@ def compare_research_claims(claim_key: str) -> dict[str, Any]:
         "status": "conflicting_submitted_values" if len(distinct_values) > 1 else (
             "single_submitted_value" if entries else "no_evidence"
         ),
+        "verified": False,
+    }
+
+
+def assess_research_claim_evidence(evidence_id: str, claim_key: str, excerpt: str) -> dict[str, Any] | None:
+    """Check whether an excerpt occurs in stored source text and contains the stored value."""
+    normalized_key = " ".join(claim_key.casefold().split())
+    normalize = lambda value: " ".join(str(value).casefold().split())
+    with connect() as db:
+        row = _execute(
+            db,
+            """SELECT c.value_json, e.extracted_text
+               FROM research_claims c
+               JOIN research_evidence e ON e.evidence_id = c.evidence_id
+               WHERE c.evidence_id = ? AND c.claim_key = ?""",
+            (evidence_id, normalized_key),
+        ).fetchone()
+        if row is None:
+            return None
+        candidate = normalize(excerpt)
+        if not candidate or candidate not in normalize(row["extracted_text"]):
+            status, stored_excerpt = "excerpt_not_found", None
+        else:
+            value = json.loads(row["value_json"])
+            if isinstance(value, (dict, list)) or value is None:
+                value_text = json.dumps(value, ensure_ascii=False, sort_keys=True)
+            elif isinstance(value, bool):
+                value_text = "true" if value else "false"
+            else:
+                value_text = str(value)
+            status = "textual_value_match" if normalize(value_text) in candidate else "excerpt_found_value_not_found"
+            stored_excerpt = excerpt.strip() if status == "textual_value_match" else None
+        _execute(
+            db,
+            """UPDATE research_claims
+               SET evidence_excerpt = ?, support_status = ?
+               WHERE evidence_id = ? AND claim_key = ?""",
+            (stored_excerpt, status, evidence_id, normalized_key),
+        )
+    return {
+        "evidence_id": evidence_id,
+        "claim_key": normalized_key,
+        "value": json.loads(row["value_json"]),
+        "support_status": status,
+        "evidence_excerpt": stored_excerpt,
+        "textual_match_only": True,
         "verified": False,
     }
