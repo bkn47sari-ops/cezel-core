@@ -97,7 +97,10 @@ def health() -> dict[str, str]:
 @app.get("/ready")
 def readiness() -> dict[str, str]:
     try:
-        storage.check_connection()
+        if not storage.check_connection():
+            raise HTTPException(status_code=503, detail="Database is not ready")
+    except HTTPException:
+        raise
     except Exception:
         raise HTTPException(status_code=503, detail="Database is not ready")
     return {"status": "ready", "database": "available"}
