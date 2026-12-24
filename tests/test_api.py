@@ -224,3 +224,10 @@ def test_readiness_endpoint_checks_database(client):
     response = client.get("/ready")
     assert response.status_code == 200
     assert response.json() == {"status": "ready", "database": "available"}
+
+def test_readiness_returns_service_unavailable_when_database_check_fails(client, monkeypatch):
+    monkeypatch.setattr(storage, "check_connection", lambda: False)
+    response = client.get("/ready")
+    assert response.status_code == 503
+    assert response.json()["detail"] == "Database is not ready"
+
