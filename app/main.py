@@ -85,6 +85,13 @@ class ResearchFetchStoreRequest(BaseModel):
     claims: dict[str, object] = Field(default_factory=dict)
 
 
+
+
+class ResearchClaimEvidenceRequest(BaseModel):
+    claim_key: str = Field(min_length=1, max_length=200)
+    excerpt: str = Field(min_length=1, max_length=1000)
+
+
 class ResearchFetchRequest(BaseModel):
     url: str = Field(min_length=1, max_length=2048)
 
@@ -851,6 +858,38 @@ def list_research_evidence(
 ) -> dict[str, object]:
     require_core_token("AI-3", authorization)
     return {"evidence": storage.list_research_evidence(limit)}
+
+
+
+
+@app.post("/internal/research/evidence/{evidence_id}/assess-claim")
+def assess_research_claim_evidence(
+    evidence_id: str,
+    request: ResearchClaimEvidenceRequest,
+    authorization: str | None = Header(default=None),
+) -> dict[str, object]:
+    require_core_token("AI-3", authorization)
+    result = storage.assess_research_claim_evidence(
+        evidence_id,
+        request.claim_key,
+        request.excerpt,
+    )
+    if result is None:
+        raise HTTPException(status_code=404, detail="Evidence or claim not found")
+    storage.record_audit_event(
+        "research.claim_evidence_assessed",
+        _core_actor_scope("AI-3", authorization),
+        "AI-3",
+        evidence_id,
+    )
+    return {
+        "assessment": result,
+        "limitations": [
+            "A textual match only confirms that the submitted excerpt occurs in the stored extraction.",
+            "The value match is a literal text check, not semantic interpretation.",
+            "A matching excerpt does not prove that the source is accurate or that the claim is true.",
+        ],
+    }
 
 
 @app.get("/internal/research/evidence/{evidence_id}")
