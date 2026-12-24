@@ -282,3 +282,10 @@ hostnames are reported as source diversity, not proof of separate ownership or
 editorial independence. The analysis does not determine source credibility or
 which conflicting submitted value is correct. It is deterministic metadata
 analysis and does not call an AI model.
+
+
+## Evidence Metadata Quality v1
+
+The research claim comparison endpoint includes an evidence_quality summary with a deterministic score for each evidence record. The 100-point rubric checks HTTPS URL shape (20), title (20), publisher label (15), parseable publication date (15), a valid SHA-256 content fingerprint (15), and a stored excerpt whose status is textual_value_match (15).
+
+This score measures metadata completeness and traceability only. It does not measure publisher reputation, organizational independence, semantic support, or factual accuracy. Publisher and date fields remain caller-supplied metadata.
