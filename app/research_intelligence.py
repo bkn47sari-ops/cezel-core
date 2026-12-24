@@ -129,9 +129,12 @@ def analyze_claim_contradictions(entries: list[dict]) -> dict:
         if host:
             group["hosts"].add(host)
         support = entry.get("support_status") or "unassessed"
-        if support not in ("textual_value_match", "excerpt_found_value_not_found", "excerpt_not_found"):
-            support = "unassessed"
-        group[support] += 1
+        support_key = {
+            "textual_value_match": "textual_value_matches",
+            "excerpt_found_value_not_found": "excerpt_found_value_not_found",
+            "excerpt_not_found": "excerpt_not_found",
+        }.get(support, "unassessed")
+        group[support_key] += 1
 
     value_groups = []
     for group in groups.values():
