@@ -1298,3 +1298,32 @@ def test_research_source_policy_requires_ai3_auth_and_explicit_allowlist(client,
         json={"url": "https://unlisted.example.org/paper"},
     )
     assert blocked.json()["policy"]["reason"] == "host_not_allowlisted"
+
+
+
+def test_research_dns_preflight_endpoint_is_ai3_authenticated(client, monkeypatch):
+    from app import research_dns
+
+    monkeypatch.setenv("CEZEL_AI_3_TOKEN", "ai-three-secret")
+    monkeypatch.setenv("CEZEL_RESEARCH_ALLOWED_HOSTS", "research.example.org")
+    monkeypatch.setattr(
+        research_dns,
+        "check_public_dns",
+        lambda url, allowed_hosts: {
+            "allowed_by_policy": True,
+            "reason": "allowlisted_host_resolves_only_to_public_addresses",
+            "dns_checked": True,
+            "resolved_address_count": 1,
+            "network_request_made": False,
+        },
+    )
+    payload = {"url": "https://research.example.org/paper"}
+    denied = client.post("/internal/research/source-dns-check", json=payload)
+    assert denied.status_code == 401
+    accepted = client.post(
+        "/internal/research/source-dns-check",
+        headers={"Authorization": "Bearer ai-three-secret"},
+        json=payload,
+    )
+    assert accepted.status_code == 200
+    assert accepted.json()["dns_check"]["allowed_by_policy"] is True
