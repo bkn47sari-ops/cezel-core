@@ -13,6 +13,7 @@ CEZEL AI Evolution: the private-first API foundation for the CEZEL AI ecosystem.
 - Administrator-only audit endpoint with metadata-only records for memory and proposal changes.
 - Persistent task registry: `POST /internal/tasks/plan` assigns analysis/software/research tasks to AI-1/AI-2/AI-3; `GET /internal/tasks` lists saved plans; `GET /internal/tasks/{task_id}` retrieves one. Plans are saved but not dispatched or executed.
 - Chat endpoint fails closed with HTTP 503 until an inference backend is explicitly configured.
+- Pluggable cooperative worker runner (`python -m worker.runner`) loads an explicitly configured executor before claiming tasks; no model or default executor is bundled.
 
 ## Core operating protocol
 
@@ -29,6 +30,10 @@ uvicorn app.main:app --reload
 ```
 
 On Windows, activate the environment with `.venv\\Scripts\\activate`.
+
+## Worker runtime
+
+Set `CEZEL_API_BASE_URL`, `CEZEL_WORKER_ID`, `CEZEL_WORKER_TOKEN`, and `CEZEL_WORKER_EXECUTOR=your_package.executor:execute`, then run `python -m worker.runner`. The executor receives `(task, cancel_event)` and must return a JSON object and cooperate with cancellation. See [worker operations](docs/OPERATIONS.md#cooperative-worker-runner-v1). The runner is infrastructure only; it does not provide an AI model or make inference ready.
 
 ## Tests
 
