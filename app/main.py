@@ -65,6 +65,12 @@ class MemoryWrite(BaseModel):
     content: str = Field(min_length=1, max_length=20000)
 
 
+class CoreMessageWrite(BaseModel):
+    sender_core: Core
+    task_id: str | None = Field(default=None, max_length=80)
+    payload: dict[str, object]
+
+
 class ProposalWrite(BaseModel):
     core: Core
     title: str = Field(min_length=3, max_length=160)
@@ -401,6 +407,67 @@ def remove_memory(core: Core, key: str, authorization: str | None = Header(defau
         raise HTTPException(status_code=404, detail="Memory not found")
     storage.record_audit_event("memory.delete", _core_actor_scope(core, authorization), core, key)
     return {"deleted": True, "core": core, "key": key}
+
+
+@app.post("/internal/cores/{recipient_core}/messages")
+def send_core_message(
+    recipient_core: Core,
+    request: CoreMessageWrite,
+    authorization: str | None = Header(default=None),
+) -> dict[str, object]:
+    if request.sender_core == recipient_core:
+        raise HTTPException(status_code=422, detail="Sender and recipient must be different cores")
+    require_core_token(request.sender_core, authorization)
+    import json
+    try:
+        payload_size = len(json.dumps(request.payload, ensure_ascii=False).encode("utf-8"))
+    except (TypeError, ValueError):
+        raise HTTPException(status_code=422, detail="Message payload must be JSON serializable")
+    if payload_size > 16384:
+        raise HTTPException(status_code=413, detail="Message payload exceeds 16 KiB")
+    message_id = str(uuid.uuid4())
+    message = storage.create_core_message(
+        message_id=message_id,
+        sender_core=request.sender_core,
+        recipient_core=recipient_core,
+        task_id=request.task_id,
+        payload=request.payload,
+    )
+    storage.record_audit_event(
+        "core.message_sent",
+        _core_actor_scope(request.sender_core, authorization),
+        recipient_core,
+        message_id,
+    )
+    return {"message": message, "delivery": "pending_acknowledgement"}
+
+
+@app.get("/internal/cores/{core}/messages")
+def read_core_inbox(
+    core: Core,
+    limit: int = 100,
+    authorization: str | None = Header(default=None),
+) -> dict[str, object]:
+    require_core_token(core, authorization)
+    messages = storage.list_core_messages(core, limit)
+    return {"core": core, "messages": messages, "count": len(messages)}
+
+
+@app.post("/internal/cores/{core}/messages/{message_id}/ack")
+def acknowledge_core_inbox_message(
+    core: Core,
+    message_id: str,
+    authorization: str | None = Header(default=None),
+) -> dict[str, object]:
+    require_core_token(core, authorization)
+    message = storage.acknowledge_core_message(message_id, core)
+    if message is None:
+        existing = storage.get_core_message(message_id)
+        if existing is None or existing["recipient_core"] != core:
+            raise HTTPException(status_code=404, detail="Message not found")
+        raise HTTPException(status_code=409, detail="Message is already acknowledged")
+    storage.record_audit_event("core.message_acknowledged", _core_actor_scope(core, authorization), core, message_id)
+    return {"message": message, "acknowledged": True}
 
 
 @app.post("/internal/evolution/proposals", dependencies=[Depends(require_token)])
