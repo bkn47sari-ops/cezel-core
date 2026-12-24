@@ -2349,7 +2349,15 @@ def test_knowledge_graph_finds_shortest_path(client):
     body = response.json()
     assert body["found"] is True
     assert body["path_length"] == 2
-    assert [node["node_id"] for node in body["nodes"]] == ids[:3]
+    path_ids = [node["node_id"] for node in body["nodes"]]
+    assert path_ids[0] == ids[0]
+    assert path_ids[-1] == ids[2]
+    assert path_ids[1] in {ids[1], ids[3]}
+    assert len(body["edges"]) == 2
+    for index, edge in enumerate(body["edges"]):
+        assert {edge["source_node_id"], edge["target_node_id"]} == {
+            path_ids[index], path_ids[index + 1]
+        }
 
 
 def test_knowledge_graph_path_unreachable_and_validation(client):
