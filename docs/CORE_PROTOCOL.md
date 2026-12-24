@@ -171,3 +171,17 @@ verify publication dates, or establish that claims are true. Metadata scores
 measure completeness only. Different publisher labels are not proof of
 independence. The output is an evidence map for later human review, not a
 research conclusion.
+
+
+## Research Source Policy v1
+
+AI-3 can submit a URL to `POST /internal/research/source-policy`.
+The endpoint permits only HTTPS URLs on exact hostnames listed in
+`CEZEL_RESEARCH_ALLOWED_HOSTS`. An empty allowlist denies every host.
+IP literals, local hostnames, userinfo, and nonstandard ports are blocked.
+
+This is a policy gate only. It does not resolve DNS, fetch content, or
+guarantee the destination IP is public. It must not be treated as a secure
+fetcher. Before any network retrieval is implemented, the fetcher must
+validate DNS answers, reject private/reserved destinations, pin the vetted
+address, enforce response-size and timeout limits, and disable redirects.
