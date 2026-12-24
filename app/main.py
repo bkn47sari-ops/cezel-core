@@ -192,7 +192,7 @@ def orchestrator_plan(request: OrchestratorPlanRequest) -> dict[str, object]:
         "status": "planned_not_dispatched",
         "tasks": created,
         "execution": "not_started",
-        "message": "Tasks are saved but not queued. Dependency enforcement and model execution are not active.",
+        "message": "Tasks are saved but not queued. Dependencies are enforced during queueing and worker claims; model execution is not active.",
     }
 
 
