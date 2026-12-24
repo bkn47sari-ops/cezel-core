@@ -29,10 +29,12 @@ jobs:
     env:
       CEZEL_DATABASE_URL: postgresql://cezel:cezel-test-password@localhost:5432/cezel_test
     steps:
-      - name: Check out main branch
-        uses: actions/checkout@v4
-        with:
-          ref: main
+      - name: Download source archive
+        run: |
+          curl --fail --location --retry 3             https://api.github.com/repos/bkn47sari-ops/cezel-core/tarball/main             --output source.tar.gz
+          mkdir source
+          tar -xzf source.tar.gz --strip-components=1 -C source
+          cp -a source/. .
       - name: Set up Python
         uses: actions/setup-python@v5
         with:
