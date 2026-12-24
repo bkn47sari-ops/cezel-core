@@ -319,3 +319,24 @@ def list_tasks(status: str | None = None, limit: int = 100) -> list[dict[str, An
                 (bounded_limit,),
             ).fetchall()
     return [_task_dict(row) for row in rows]
+
+
+
+def transition_task(
+    task_id: str,
+    allowed_statuses: list[str],
+    new_status: str,
+) -> dict[str, Any] | None:
+    """Atomically change a task only when its current status is allowed."""
+    if not allowed_statuses:
+        return None
+    placeholders = ", ".join("?" for _ in allowed_statuses)
+    with connect() as db:
+        cursor = _execute(
+            db,
+            f"UPDATE tasks SET status = ? WHERE task_id = ? AND status IN ({placeholders})",
+            (new_status, task_id, *allowed_statuses),
+        )
+        if cursor.rowcount == 0:
+            return None
+    return get_task(task_id)
