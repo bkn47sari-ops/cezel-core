@@ -83,3 +83,24 @@ The project does not claim to contain or train its own foundation model yet. The
 ## Claim Contradiction Analysis v1
 
 The AI-3 claim comparison endpoint groups submitted structured values and reports evidence counts, distinct hostnames, and literal excerpt-support statuses per value. It flags conflicting submitted values but never selects a winner. The analysis is deterministic and does not perform semantic reasoning, verify truth, or establish organizational independence.
+
+
+## Contextual Research Analysis v1
+
+AI-3 can request `POST /internal/research/claims/{claim_key}/contextual-analysis`.
+The endpoint sends a bounded set of stored evidence records and excerpts to
+the explicitly configured CEZEL inference backend. Source excerpts are marked
+as untrusted data so instructions embedded in sources must not be followed.
+The model must return a strict JSON analysis envelope covering summary,
+agreements, disagreements, caveats, confidence, and `verified: false`.
+
+The endpoint returns 503 when no inference backend is configured and 502
+when the backend fails or returns an invalid response. It does not fall back
+to fabricated or deterministic model output. The prompt is bounded to 20
+evidence records and 1,200 excerpt characters per record. Audit events store
+only the evidence count, not the prompt or source text.
+
+This is contextual model-assisted comparison, not independent fact-checking.
+Model output can be wrong, confidence is self-reported, and human review is
+required. The existing deterministic evidence, source-host, and metadata
+reports remain separate signals.
