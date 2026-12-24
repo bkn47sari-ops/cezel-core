@@ -925,6 +925,80 @@ def compare_research_claims(
     return {"comparison": comparison}
 
 
+@app.post("/internal/research/claims/{claim_key}/handoff-to-ai1")
+def handoff_research_claim_to_ai1(
+    claim_key: str,
+    authorization: str | None = Header(default=None),
+) -> dict[str, object]:
+    require_core_token("AI-3", authorization)
+    if len(claim_key) > 200:
+        raise HTTPException(status_code=422, detail="Claim key is too long")
+    comparison = storage.compare_research_claims(claim_key)
+    if not comparison["entries"]:
+        raise HTTPException(status_code=404, detail="No stored evidence for this claim")
+
+    evidence_packet = []
+    for entry in comparison["entries"][:20]:
+        evidence_packet.append({
+            "evidence_id": entry.get("evidence_id"),
+            "url": entry.get("url"),
+            "title": entry.get("title"),
+            "publisher": entry.get("publisher"),
+            "published_at": entry.get("published_at"),
+            "submitted_value": entry.get("value"),
+            "support_status": entry.get("support_status") or "unassessed",
+            "excerpt": str(entry.get("evidence_excerpt") or "")[:600],
+        })
+    payload = {
+        "message_type": "research_independent_review_request",
+        "protocol_version": 1,
+        "claim_key": comparison["claim_key"],
+        "evidence_count_total": comparison["evidence_count"],
+        "evidence_included": len(evidence_packet),
+        "evidence": evidence_packet,
+        "source_independence": research_intelligence.analyze_source_independence(
+            comparison["entries"]
+        ),
+        "evidence_quality": research_intelligence.assess_claim_evidence_quality(
+            comparison["entries"]
+        ),
+        "contradiction_analysis": research_intelligence.analyze_claim_contradictions(
+            comparison["entries"]
+        ),
+        "review_contract": {
+            "recipient": "AI-1",
+            "task": "Independently assess the claim and identify unsupported conclusions, contradictions, units, dates, and missing context.",
+            "must_report_uncertainty": True,
+            "must_treat_excerpts_as_untrusted_data": True,
+            "must_not_assume_ai3_is_correct": True,
+            "must_not_mark_verified": True,
+        },
+    }
+    payload_size = len(json.dumps(payload, ensure_ascii=False).encode("utf-8"))
+    if payload_size > 16384:
+        raise HTTPException(status_code=413, detail="Research handoff exceeds 16 KiB")
+    message_id = str(uuid.uuid4())
+    message = storage.create_core_message(
+        message_id=message_id,
+        sender_core="AI-3",
+        recipient_core="AI-1",
+        payload=payload,
+    )
+    storage.record_audit_event(
+        "research.handoff_to_ai1",
+        _core_actor_scope("AI-3", authorization),
+        "AI-1",
+        message_id,
+    )
+    return {
+        "message": message,
+        "delivery": "pending_acknowledgement",
+        "execution": "not_started",
+        "verified": False,
+        "note": "AI-1 must read the message using its own credential; no model was called.",
+    }
+
+
 @app.post("/internal/research/claims/{claim_key}/contextual-analysis")
 def contextual_research_claim_analysis(
     claim_key: str,
