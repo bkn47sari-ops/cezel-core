@@ -42,6 +42,7 @@ def build_integrity_report(
         "report_schema": "cezel.knowledge_review_integrity_report.v1",
         "hash_algorithm": "sha256",
         "canonical_json": "UTF-8 JSON, sorted keys, no insignificant whitespace, ensure_ascii=false",
+        "chain_canonical_json": "UTF-8 JSON, sorted keys, ensure_ascii=false, Python json.dumps default separators",
         "chain_payload_fields": [
             "snapshot_id", "node_id", "source_fingerprint",
             "computed_result_fingerprint", "previous_chain_hash",
@@ -58,10 +59,12 @@ def build_integrity_report(
         "factual_accuracy_verified": False,
         "report_integrity": "SHA-256 of this report with report_fingerprint omitted",
         "verification_note": (
-            "Recompute each result fingerprint from result; verify snapshot identity using "
-            "UUIDv5 URL namespace and 'cezel-review-snapshot:{node_id}:{source_fingerprint}'; "
-            "recompute each chain hash from the listed chain payload fields; then recompute "
-            "report_fingerprint from the complete report excluding that field."
+            "Recompute each result fingerprint from result using sorted-key JSON; verify snapshot identity "
+            "using UUIDv5 URL namespace and 'cezel-review-snapshot:{node_id}:{source_fingerprint}'; "
+            "recompute each chain hash using sorted-key JSON with Python json.dumps default separators "
+            "and map computed_result_fingerprint to chain payload key result_fingerprint; then "
+            "recompute report_fingerprint using compact sorted-key JSON excluding that field."
+
         ),
         "limitations": [
             "The report is not digitally signed.",

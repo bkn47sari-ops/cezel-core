@@ -272,7 +272,8 @@ compares the exported window with a checkpoint saved outside CEZEL.
 
 An independent verifier can recompute the result fingerprints, snapshot IDs,
 chain hashes, chain root, and report fingerprint using the algorithm description
-inside the export. The report is not digitally signed, and an external checkpoint
+inside the export. Chain hashes use sorted-key UTF-8 JSON with Python json.dumps
+default separators; the report fingerprint uses compact sorted-key UTF-8 JSON. The report is not digitally signed, and an external checkpoint
 is still required to detect replacement of the entire report. Hash integrity does
 not establish factual accuracy or source credibility. The endpoint is admin-only
 and includes the complete snapshot result content.

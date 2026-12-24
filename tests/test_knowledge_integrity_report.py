@@ -43,7 +43,8 @@ def test_integrity_report_is_portable_and_self_fingerprinted():
         "result_fingerprint": record["computed_result_fingerprint"],
         "previous_chain_hash": record["previous_chain_hash"],
     }
-    assert hashlib.sha256(canonical(chain_payload).encode("utf-8")).hexdigest() == record["chain_hash"]
+    chain_canonical = json.dumps(chain_payload, ensure_ascii=False, sort_keys=True)
+    assert hashlib.sha256(chain_canonical.encode("utf-8")).hexdigest() == record["chain_hash"]
     assert report["chain_root"] == record["chain_hash"]
     assert report["factual_accuracy_verified"] is False
 
