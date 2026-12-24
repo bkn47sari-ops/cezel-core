@@ -27,7 +27,7 @@ def build_snapshot_integrity_chain(snapshots: list[dict], expected_root: str | N
             "snapshot_id": item["snapshot_id"],
             "node_id": item["node_id"],
             "source_fingerprint": item["source_fingerprint"],
-            "result_fingerprint": stored_fingerprint,
+            "result_fingerprint": computed_fingerprint,
             "previous_chain_hash": previous_hash,
         }
         canonical = json.dumps(chain_payload, ensure_ascii=False, sort_keys=True)
