@@ -628,3 +628,67 @@ def test_completed_task_cannot_be_completed_twice(client):
     assert client.post(
         f"/internal/worker/{task_id}/complete", headers=worker_auth(), json=payload
     ).status_code == 409
+
+
+
+def test_admin_requests_cancellation_for_claimed_task_and_worker_acknowledges(client):
+    task_id = _create_analysis_task(client)
+    assert client.post(f"/internal/tasks/{task_id}/queue", headers=auth()).status_code == 200
+    claimed = client.post(
+        "/internal/worker/claim",
+        headers=worker_auth(),
+        json={"worker_id": "worker-cancel"},
+    )
+    assert claimed.status_code == 200
+
+    requested = client.post(f"/internal/tasks/{task_id}/cancel", headers=auth())
+    assert requested.status_code == 200
+    assert requested.json()["task"]["status"] == "worker_claimed"
+    assert requested.json()["task"]["cancel_requested"] is True
+
+    heartbeat = client.post(
+        f"/internal/worker/{task_id}/heartbeat",
+        headers=worker_auth(),
+        json={"worker_id": "worker-cancel"},
+    )
+    assert heartbeat.status_code == 200
+    assert heartbeat.json()["cancel_requested"] is True
+
+    acknowledged = client.post(
+        f"/internal/worker/{task_id}/cancelled",
+        headers=worker_auth(),
+        json={"worker_id": "worker-cancel"},
+    )
+    assert acknowledged.status_code == 200
+    assert acknowledged.json()["task"]["status"] == "cancelled"
+    assert acknowledged.json()["task"]["lease_expires_at"] is None
+
+
+def test_worker_cannot_acknowledge_cancellation_without_request(client):
+    task_id = _create_analysis_task(client)
+    assert client.post(f"/internal/tasks/{task_id}/queue", headers=auth()).status_code == 200
+    assert client.post(
+        "/internal/worker/claim",
+        headers=worker_auth(),
+        json={"worker_id": "worker-no-cancel"},
+    ).status_code == 200
+    response = client.post(
+        f"/internal/worker/{task_id}/cancelled",
+        headers=worker_auth(),
+        json={"worker_id": "worker-no-cancel"},
+    )
+    assert response.status_code == 409
+
+
+def test_admin_can_cancel_claimed_task_only_by_request_not_force(client):
+    task_id = _create_analysis_task(client)
+    assert client.post(f"/internal/tasks/{task_id}/queue", headers=auth()).status_code == 200
+    assert client.post(
+        "/internal/worker/claim",
+        headers=worker_auth(),
+        json={"worker_id": "worker-active"},
+    ).status_code == 200
+    response = client.post(f"/internal/tasks/{task_id}/cancel", headers=auth())
+    assert response.status_code == 200
+    assert response.json()["task"]["status"] == "worker_claimed"
+    assert response.json()["task"]["cancel_requested"] is True
