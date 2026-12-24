@@ -1,7 +1,7 @@
 # CEZEL Core Protocol v1
 
 ## Status
-This document defines the operating contract for the three CEZEL cores. The API now supports authenticated workflow planning and task persistence. It still does not execute core-to-core messages, enforce dependency-aware dispatch, or provide a trained model.
+This document defines the operating contract for the three CEZEL cores. The API now supports authenticated workflow planning and task persistence. It still does not execute core-to-core messages or provide a trained model.
 
 ## Core identities and responsibilities
 
