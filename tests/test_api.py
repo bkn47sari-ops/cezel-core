@@ -2661,8 +2661,8 @@ def test_knowledge_review_snapshot_trend_endpoint(client):
     }
     second = {**first, "review_count": 2, "core_coverage": ["AI-1", "AI-2"],
               "average_confidence": 0.7, "agreements": [{"text": "A", "count": 1}]}
-    storage.save_knowledge_review_synthesis("trend-old", claim, "trend-fp-old", first)
-    storage.save_knowledge_review_synthesis("trend-new", claim, "trend-fp-new", second)
+    storage.save_knowledge_review_synthesis("a-trend-old", claim, "trend-fp-old", first)
+    storage.save_knowledge_review_synthesis("z-trend-new", claim, "trend-fp-new", second)
     response = client.get(
         f"/internal/knowledge/nodes/{claim}/review-synthesis/trend",
         headers=auth(),
