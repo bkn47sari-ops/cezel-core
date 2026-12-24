@@ -184,3 +184,37 @@ def test_admin_panel_serves_dashboard_shell_without_exposing_api_data(client):
     assert "CEZEL" in response.text
     assert "Yönetici erişimi" in response.text
     assert "test-secret-token" not in response.text
+
+
+
+def test_audit_endpoint_records_metadata_without_content_or_tokens(client):
+    response = client.put(
+        "/internal/memory",
+        headers=auth(),
+        json={"core": "AI-1", "key": "audit-key", "content": "sensitive memory body"},
+    )
+    assert response.status_code == 200
+
+    events = client.get("/internal/audit", headers=auth())
+    assert events.status_code == 200
+    event = events.json()["events"][0]
+    assert event["event_type"] == "memory.write"
+    assert event["actor_scope"] == "admin"
+    assert event["core"] == "AI-1"
+    assert event["resource_key"] == "audit-key"
+    assert "sensitive memory body" not in str(events.json())
+    assert "test-secret-token" not in str(events.json())
+
+
+def test_core_scoped_memory_write_is_audited_as_core_actor(client, monkeypatch):
+    monkeypatch.setenv("CEZEL_AI_1_TOKEN", "ai-one-secret")
+    response = client.put(
+        "/internal/memory",
+        headers={"Authorization": "Bearer ai-one-secret"},
+        json={"core": "AI-1", "key": "core-audit", "content": "private"},
+    )
+    assert response.status_code == 200
+
+    events = client.get("/internal/audit", headers=auth()).json()["events"]
+    assert events[0]["actor_scope"] == "AI-1"
+    assert events[0]["resource_key"] == "core-audit"
