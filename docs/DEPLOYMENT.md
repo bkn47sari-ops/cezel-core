@@ -45,7 +45,28 @@ For a local or deliberately SQLite-backed deployment, run:
 python -m tools.backup_sqlite --output backups/cezel-backup.sqlite3
 ```
 
-The source path follows `CEZEL_DB_PATH` (default `cezel.db`). The utility uses SQLite's online backup API, validates the resulting database, and writes the backup with owner-only file permissions. Store backup files outside the application container and encrypt them at rest. To perform a restore drill, stop the application, copy the backup to a separate test database path, set `CEZEL_DB_PATH` to that path, start the application, and verify `/ready` plus representative authenticated reads. Never test restoration over the only production database. This utility does not back up PostgreSQL; use the managed database provider's automated backups and point-in-time recovery, then test restoration in a separate database.
+The source path follows `CEZEL_DB_PATH` (default `cezel.db`). The utility uses SQLite's online backup API, validates the resulting database, and writes the backup with owner-only file permissions. Store backup files outside the application container and encrypt them at rest. To perform a restore drill, stop the application, copy the backup to a separate test database path, set `CEZEL_DB_PATH` to that path, start the application, and verify `/ready` plus representative authenticated reads. Never test restoration over the only production database. This utility does not back up PostgreSQL. For a PostgreSQL deployment, prefer the managed provider's automated backups and point-in-time recovery. For an additional portable logical backup, use a trusted machine with a compatible PostgreSQL client:
+
+```bash
+umask 077
+: "${CEZEL_DATABASE_URL:?Set the PostgreSQL connection URL securely}"
+BACKUP_FILE="cezel-postgres-$(date -u +%Y%m%dT%H%M%SZ).dump"
+pg_dump --format=custom --no-owner --no-acl \
+  --file="$BACKUP_FILE" "$CEZEL_DATABASE_URL"
+pg_restore --list "$BACKUP_FILE" >/dev/null
+```
+
+Keep the dump outside the application container, encrypt it at rest, restrict access, and copy it to a separate backup location. Do not place the connection URL in shell history, source control, command-line literals, or logs. Use a secret manager or a protected environment variable.
+
+For a restore drill, provision a separate, empty PostgreSQL database and set its connection URL as `CEZEL_RESTORE_DATABASE_URL`. Then restore into that isolated database:
+
+```bash
+: "${CEZEL_RESTORE_DATABASE_URL:?Set an isolated restore database URL}"
+pg_restore --no-owner --no-acl \
+  --dbname="$CEZEL_RESTORE_DATABASE_URL" "$BACKUP_FILE"
+```
+
+Start a test instance pointed at the restored database, verify `/ready`, and perform representative authenticated reads. Confirm expected schema migration versions and application behavior before accepting the backup. Never restore over the only production database during a drill. A successful `pg_restore` alone is not proof that the application can use the restored data.
 
 ## Release procedure
 
