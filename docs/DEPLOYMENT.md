@@ -1,0 +1,63 @@
+# CEZEL Core deployment guide
+
+This repository includes a container image definition for a production-style
+API process. A deployment platform, database, domain, TLS termination, and
+runtime secrets must still be configured by the operator.
+
+## Container
+
+Build and run locally:
+
+```bash
+docker build -t cezel-core .
+docker run --rm -p 8000:8000 \
+  -e CEZEL_API_TOKEN="$CEZEL_API_TOKEN" \
+  -e CEZEL_AI_1_TOKEN="$CEZEL_AI_1_TOKEN" \
+  -e CEZEL_AI_2_TOKEN="$CEZEL_AI_2_TOKEN" \
+  -e CEZEL_AI_3_TOKEN="$CEZEL_AI_3_TOKEN" \
+  -e CEZEL_WORKER_TOKEN="$CEZEL_WORKER_TOKEN" \
+  -e CEZEL_DATABASE_URL="$CEZEL_DATABASE_URL" \
+  cezel-core
+```
+
+The image runs as an unprivileged user, exposes port 8000 by default, and
+provides a container health check against `/health`. The platform's `PORT`
+environment variable is honored.
+
+## Required production configuration
+
+- Set a strong, unique `CEZEL_API_TOKEN`.
+- Set separate, strong `CEZEL_AI_1_TOKEN`, `CEZEL_AI_2_TOKEN`,
+  `CEZEL_AI_3_TOKEN`, and `CEZEL_WORKER_TOKEN` values.
+- Set `CEZEL_DATABASE_URL` to a managed PostgreSQL connection string.
+- Store all credentials in the platform's secret manager, never in Git,
+  image layers, build arguments, or public logs.
+- Attach persistent storage only if deliberately using SQLite. The default
+  container data path is `/data/cezel.db`.
+- Terminate public HTTPS at a trusted platform ingress or reverse proxy.
+  Do not expose an unencrypted production API to the public internet.
+
+## Release procedure
+
+1. Build the image from a reviewed commit on `main`.
+2. Run the full CI suite and require a successful result before release.
+3. Provision PostgreSQL and configure runtime secrets.
+4. Deploy a single API instance for the initial migration. The migration runner
+   does not yet provide distributed migration locking.
+5. Verify `GET /health` and authenticated `GET /ready` behavior in the
+   deployment environment. `/health` is liveness; `/ready` checks the DB.
+6. Verify the admin console at `/admin` using the administrator token.
+7. Configure and test an inference provider explicitly if model responses are
+   required. Without a configured inference backend, `/internal/chat` remains
+   unavailable by design.
+8. Configure backups and perform a restore drill before relying on production
+   data.
+
+## Current boundaries
+
+A successful container build does not mean CEZEL has been deployed. This
+repository does not include a hosting account, domain, production database,
+provider credentials, or a configured model. AI-1, AI-2, and AI-3 remain
+workflow roles until inference backends are explicitly configured. Do not
+scale API replicas until migration locking and deployment coordination are
+addressed.
