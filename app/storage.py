@@ -282,6 +282,13 @@ def _migration_plan() -> dict[int, tuple[str, ...]]:
 
 def initialize() -> None:
     with connect() as db:
+        # Serialize schema upgrades across processes before reading migration state.
+        # PostgreSQL releases the transaction-scoped lock on commit/rollback.
+        # SQLite's IMMEDIATE transaction reserves the writer slot before DDL begins.
+        if _uses_postgres():
+            _execute(db, "SELECT pg_advisory_xact_lock(734921806)")
+        else:
+            db.execute("BEGIN IMMEDIATE")
         _execute(db, """
             CREATE TABLE IF NOT EXISTS schema_migrations (
                 version INTEGER PRIMARY KEY,
