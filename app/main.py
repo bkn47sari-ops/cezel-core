@@ -252,6 +252,7 @@ class WorkerFinishRequest(BaseModel):
     worker_id: str = Field(min_length=3, max_length=80, pattern=r"^[a-zA-Z0-9._-]+$")
     result: dict[str, object] | None = None
     error_message: str | None = Field(default=None, max_length=4000)
+    retryable: bool = False
 
 
 class MemoryWrite(BaseModel):
@@ -739,15 +740,28 @@ def worker_fail(task_id: str, request: WorkerFinishRequest) -> dict[str, object]
     if not request.error_message:
         raise HTTPException(status_code=422, detail="error_message is required for failed tasks")
     task = storage.finish_task(
-        task_id, request.worker_id, "failed", error_message=request.error_message
+        task_id, request.worker_id, "failed",
+        error_message=request.error_message,
+        retryable=request.retryable,
+        max_attempts=3,
     )
     if task is None:
         existing = storage.get_task(task_id)
         if existing is None:
             raise HTTPException(status_code=404, detail="Task not found")
         raise HTTPException(status_code=409, detail="Worker does not own an active lease for this task")
-    storage.record_audit_event("task.fail", request.worker_id, task["assigned_core"], task_id)
-    return {"task": task, "message": "Task marked failed by its lease owner."}
+    event_type = "task.retry_queued" if task["status"] == "queued_waiting_for_worker" else "task.fail"
+    storage.record_audit_event(event_type, request.worker_id, task["assigned_core"], task_id)
+    return {
+        "task": task,
+        "retry_scheduled": task["status"] == "queued_waiting_for_worker",
+        "max_attempts": 3,
+        "message": (
+            "Retry queued after a retryable failure."
+            if task["status"] == "queued_waiting_for_worker"
+            else "Task marked failed; no further retry is scheduled."
+        ),
+    }
 
 
 @app.post("/internal/tasks/{task_id}/cancel", dependencies=[Depends(require_token)])
