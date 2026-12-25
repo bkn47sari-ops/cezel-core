@@ -51,6 +51,7 @@
     </div>
     <section class="panel"><h2>Sistem sağlığı</h2><div class="grid" id="system-health"></div></section>
     <section class="panel"><h2>Çekirdek durumları</h2><div class="grid" id="cores"></div></section>
+    <section class="panel"><h2>Görev koordinasyonu</h2><div class="grid" id="task-summary"></div><div class="list" id="tasks"></div></section>
     <section class="panel"><h2>Gelişim önerileri</h2><div class="list" id="proposals"></div></section>
     <section class="panel"><h2>Çekirdek hafızaları</h2><div class="grid" id="memories"></div></section>
     <section class="panel"><h2>Değerlendirme geçmişi</h2><p class="muted">Son 10 kayıt, çekirdek bazında. Rapor ayrıntıları veritabanında korunur.</p><div class="grid" id="evaluations"></div></section>
@@ -82,11 +83,12 @@
   }
   async function refresh() {
     setMessage("");
-    const [models, proposals, migrations, integrity, ...coreResults] = await Promise.all([
+    const [models, proposals, migrations, integrity, tasks, ...coreResults] = await Promise.all([
       api("/internal/models"),
       api("/internal/evolution/proposals"),
       api("/internal/database/migrations"),
       api("/internal/database/integrity"),
+      api("/internal/tasks?limit=30"),
       api("/internal/memory/AI-1"),
       api("/internal/memory/AI-2"),
       api("/internal/memory/AI-3"),
@@ -129,6 +131,33 @@
         addText(card,"small","Bağlantı: " + backend.source);
       }
       $("cores").appendChild(card);
+    });
+    $("task-summary").replaceChildren();
+    $("tasks").replaceChildren();
+    const taskStatuses = [
+      ["Planlandı", "planned_not_dispatched"],
+      ["Kuyrukta", "queued_waiting_for_worker"],
+      ["Çalışan aldı", "worker_claimed"],
+      ["Tamamlandı", "completed"],
+      ["Başarısız", "failed"],
+      ["İptal", "cancelled"]
+    ];
+    taskStatuses.forEach(([label,status]) => {
+      const count = tasks.tasks.filter(task => task.status === status).length;
+      const card = document.createElement("div"); card.className = "core";
+      addText(card,"div",label).className = "muted";
+      addText(card,"strong",String(count));
+      $("task-summary").appendChild(card);
+    });
+    if (!tasks.tasks.length) {
+      addText($("tasks"),"div","Henüz görev kaydı yok.").className = "empty";
+    }
+    tasks.tasks.forEach(task => {
+      const item = document.createElement("div"); item.className = "item";
+      addText(item,"b",task.task_type + " · " + task.assigned_core);
+      addText(item,"div",task.objective);
+      addText(item,"small","Durum: " + task.status + " · Deneme: " + task.attempt_count);
+      $("tasks").appendChild(item);
     });
     $("proposals").replaceChildren();
     if (!proposals.proposals.length) addText($("proposals"),"div","Henüz öneri yok.");
