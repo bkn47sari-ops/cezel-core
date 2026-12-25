@@ -6,7 +6,13 @@ __pycache__
 .venv
 venv
 .env
+.env.*
 *.db
+*.sqlite
 *.sqlite3
+*.dump
+*.backup
+backups
+restore-drills
 tests
 docs
