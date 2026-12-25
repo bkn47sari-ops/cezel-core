@@ -42,8 +42,9 @@ def verify_database(path: Path) -> dict:
     migration_history_valid = (
         migration_versions is None
         or (
-            all(isinstance(version, int) and version > 0 for version in migration_versions)
-            and migration_versions == sorted(set(migration_versions))
+            bool(migration_versions)
+            and all(isinstance(version, int) for version in migration_versions)
+            and migration_versions == list(range(1, len(migration_versions) + 1))
         )
     )
     healthy = (
