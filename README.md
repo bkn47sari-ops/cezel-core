@@ -316,3 +316,13 @@ API keys must be supplied through deployment secrets or environment variables,
 never committed to the repository. The adapter does not bundle a model, create
 a CEZEL-owned model, or train weights. Provider compatibility and availability
 remain external dependencies.
+
+
+
+### Provider response safety
+
+The OpenAI-compatible adapter limits provider response bodies to 1 MB and rejects
+invalid UTF-8/JSON responses. The configured base URL must use HTTPS and cannot
+contain URL credentials, a query string, or a fragment. Network and HTTP failures
+are returned as sanitized errors; provider response bodies and credentials are
+not included in error messages.
