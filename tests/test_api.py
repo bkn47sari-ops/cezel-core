@@ -48,7 +48,7 @@ def test_sensitive_pages_and_internal_responses_are_not_cached(client):
 
 def test_hsts_is_only_set_for_https_requests(client):
     http_response = client.get("/health")
-    https_response = client.get("/health", base_url="https://testserver")
+    https_response = client.get("https://testserver/health")
     assert "Strict-Transport-Security" not in http_response.headers
     assert https_response.headers["Strict-Transport-Security"] == "max-age=31536000"
 
