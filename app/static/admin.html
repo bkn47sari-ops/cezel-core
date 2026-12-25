@@ -51,7 +51,7 @@
     </div>
     <section class="panel"><h2>Sistem sağlığı</h2><div class="grid" id="system-health"></div></section>
     <section class="panel"><h2>Çekirdek durumları</h2><div class="grid" id="cores"></div></section>
-    <section class="panel"><h2>Görev koordinasyonu</h2><div class="grid" id="task-summary"></div><div class="list" id="tasks"></div></section>
+    <section class="panel"><h2>Görev koordinasyonu</h2><div class="grid" id="task-summary"></div><h3 class="muted">Orkestrasyon planları · son 30 görev</h3><div class="list" id="plan-groups"></div><h3 class="muted">Son görevler</h3><div class="list" id="tasks"></div></section>
     <section class="panel"><h2>Gelişim önerileri</h2><div class="list" id="proposals"></div></section>
     <section class="panel"><h2>Çekirdek hafızaları</h2><div class="grid" id="memories"></div></section>
     <section class="panel"><h2>Değerlendirme geçmişi</h2><p class="muted">Son 10 kayıt, çekirdek bazında. Rapor ayrıntıları veritabanında korunur.</p><div class="grid" id="evaluations"></div></section>
@@ -148,6 +148,41 @@
       addText(card,"div",label).className = "muted";
       addText(card,"strong",String(count));
       $("task-summary").appendChild(card);
+    });
+    const planGroups = new Map();
+    tasks.tasks.forEach(task => {
+      const constraints = Array.isArray(task.constraints) ? task.constraints : [];
+      const planConstraint = constraints.find(value => String(value).startsWith("orchestrator_plan_id="));
+      if (!planConstraint) return;
+      const planId = String(planConstraint).slice("orchestrator_plan_id=".length);
+      if (!planGroups.has(planId)) planGroups.set(planId, []);
+      planGroups.get(planId).push(task);
+    });
+    $("plan-groups").replaceChildren();
+    if (!planGroups.size) {
+      addText($("plan-groups"),"div","Son 30 görev içinde orkestrasyon planı bulunamadı.").className = "empty";
+    }
+    planGroups.forEach((planTasks, planId) => {
+      const card = document.createElement("div"); card.className = "item";
+      addText(card,"b","Plan " + planId.slice(0,8));
+      const byId = new Map(planTasks.map(task => [task.task_id, task]));
+      planTasks.sort((a,b) => String(a.created_at || "").localeCompare(String(b.created_at || "")));
+      const stages = document.createElement("div"); stages.className = "list";
+      planTasks.forEach(task => {
+        const constraints = Array.isArray(task.constraints) ? task.constraints : [];
+        const dependency = constraints.find(value => String(value).startsWith("depends_on_task_id="));
+        const dependencyId = dependency ? String(dependency).slice("depends_on_task_id=".length) : null;
+        const predecessor = dependencyId ? byId.get(dependencyId) : null;
+        const line = document.createElement("div");
+        line.textContent = (predecessor ? predecessor.assigned_core + " → " : "") +
+          task.assigned_core + " · " + task.task_type + " · " + task.status;
+        stages.appendChild(line);
+      });
+      addText(card,"small",planTasks.length + " görev · " +
+        (planTasks.some(task => (Array.isArray(task.constraints) ? task.constraints : []).some(value => String(value).startsWith("depends_on_task_id=")))
+          ? "bağımlılık bilgisi mevcut" : "paralel / bağımlılık tanımlanmamış"));
+      card.appendChild(stages);
+      $("plan-groups").appendChild(card);
     });
     if (!tasks.tasks.length) {
       addText($("tasks"),"div","Henüz görev kaydı yok.").className = "empty";
