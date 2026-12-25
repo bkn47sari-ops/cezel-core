@@ -472,14 +472,32 @@ def create_core_message(
     payload: dict[str, Any],
     task_id: str | None = None,
 ) -> dict[str, Any]:
+    """Create a message once; exact retries with the same ID return the original."""
+    payload_json = json.dumps(payload, ensure_ascii=False, sort_keys=True)
     with connect() as db:
         _execute(
             db,
             """INSERT INTO core_messages
                (message_id, sender_core, recipient_core, task_id, payload_json)
-               VALUES (?, ?, ?, ?, ?)""",
-            (message_id, sender_core, recipient_core, task_id, json.dumps(payload, ensure_ascii=False)),
+               VALUES (?, ?, ?, ?, ?)
+               ON CONFLICT(message_id) DO NOTHING""",
+            (message_id, sender_core, recipient_core, task_id, payload_json),
         )
+        row = _execute(
+            db,
+            """SELECT sender_core, recipient_core, task_id, payload_json
+               FROM core_messages WHERE message_id = ?""",
+            (message_id,),
+        ).fetchone()
+        if row is None:
+            raise RuntimeError("Message insert did not persist")
+        if (
+            row["sender_core"] != sender_core
+            or row["recipient_core"] != recipient_core
+            or row["task_id"] != task_id
+            or json.loads(row["payload_json"]) != payload
+        ):
+            raise ValueError("message_id already exists with different content")
     return get_core_message(message_id) or {}
 
 
