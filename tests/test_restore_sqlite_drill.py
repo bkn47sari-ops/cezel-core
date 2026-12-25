@@ -138,3 +138,26 @@ def test_restored_database_passes_application_startup_and_readiness(tmp_path, mo
     assert readiness.json()["status"] == "ready"
     assert memory.status_code == 200
     assert memory.json()["memories"][0]["content"] == "isolated-application-read"
+
+
+def test_restore_drill_rejects_symlink_source(tmp_path):
+    source = tmp_path / "backup.sqlite3"
+    alias = tmp_path / "backup-link.sqlite3"
+    make_database(source)
+    alias.symlink_to(source)
+
+    with pytest.raises(ValueError, match="symbolic link"):
+        restore_drill(alias, tmp_path / "restore.sqlite3")
+
+
+def test_restore_drill_rejects_symlink_destination(tmp_path):
+    source = tmp_path / "backup.sqlite3"
+    target = tmp_path / "target.sqlite3"
+    alias = tmp_path / "restore-link.sqlite3"
+    make_database(source)
+    alias.symlink_to(target)
+
+    with pytest.raises(ValueError, match="symbolic link"):
+        restore_drill(source, alias)
+
+    assert not target.exists()
