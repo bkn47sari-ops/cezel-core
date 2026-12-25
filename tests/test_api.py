@@ -3055,3 +3055,24 @@ def test_core_specific_backend_works_when_global_fallback_is_disabled(client, mo
     )
     assert response.status_code == 200
     assert response.json()["response"] == "dedicated"
+
+
+
+def test_models_exposes_backend_fingerprint_without_module_path(client, monkeypatch):
+    import hashlib
+    import sys
+    import types
+
+    spec = "private_backend_module:generate"
+    module = types.ModuleType("private_backend_module")
+    module.generate = lambda core, message: {"response": "ok"}
+    monkeypatch.setitem(sys.modules, "private_backend_module", module)
+    monkeypatch.setenv("CEZEL_AI_2_INFERENCE_BACKEND", spec)
+
+    response = client.get("/internal/models", headers=auth())
+    assert response.status_code == 200
+    status = response.json()["inference_by_core"]["AI-2"]
+    assert status["ready"] is True
+    assert status["source"] == "core_specific"
+    assert status["backend_fingerprint"] == hashlib.sha256(spec.encode()).hexdigest()[:16]
+    assert spec not in response.text
