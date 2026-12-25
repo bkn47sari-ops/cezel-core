@@ -51,4 +51,5 @@ jobs:
         working-directory: source
         run: PYTHONPATH="$PWD" python -m pytest -q
       - name: Build deployment container
+        working-directory: source
         run: docker build --tag cezel-core:ci .
