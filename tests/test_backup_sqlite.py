@@ -32,3 +32,17 @@ def test_backup_refuses_overwriting_source(tmp_path):
         pass
     with pytest.raises(ValueError):
         backup_database(source, source)
+
+
+def test_backup_refuses_to_overwrite_existing_backup(tmp_path):
+    source = tmp_path / "source.db"
+    destination = tmp_path / "backup.db"
+    with sqlite3.connect(source) as db:
+        db.execute("CREATE TABLE sample (value TEXT)")
+        db.execute("INSERT INTO sample VALUES ('new')")
+    destination.write_bytes(b"keep-existing-backup")
+
+    with pytest.raises(FileExistsError):
+        backup_database(source, destination)
+
+    assert destination.read_bytes() == b"keep-existing-backup"
