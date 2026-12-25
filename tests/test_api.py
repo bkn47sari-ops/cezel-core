@@ -68,6 +68,31 @@ def test_task_operations_summary_requires_admin_and_counts_all_tasks(client):
     assert body["expired_worker_leases"] == 0
     assert body["failed_tasks"] == 0
 
+
+def test_task_operations_summary_reports_worker_and_core_attempt_metrics(client):
+    task_id = "analytics-" + uuid.uuid4().hex
+    storage.create_task(
+        task_id, "analysis", "AI-2", "Measure worker execution", [],
+        status="queued_waiting_for_worker",
+    )
+    claimed = storage.claim_next_task("analytics-worker")
+    assert claimed is not None and claimed["task_id"] == task_id
+    finished = storage.finish_task(
+        task_id, "analytics-worker", "completed", result={"ok": True},
+    )
+    assert finished is not None and finished["status"] == "completed"
+
+    response = client.get("/internal/operations/tasks", headers=auth())
+    assert response.status_code == 200
+    body = response.json()
+    assert body["attempts"]["total"] == 1
+    assert body["attempts"]["completed"] == 1
+    assert body["attempts"]["failed"] == 0
+    assert body["attempts"]["success_rate_percent"] == 100.0
+    assert body["attempts"]["average_duration_seconds"] is not None
+    assert body["by_worker"]["analytics-worker"]["completed"] == 1
+    assert body["by_core"]["AI-2"]["completed"] == 1
+
 def test_health_is_public(client):
     response = client.get("/health")
     assert response.status_code == 200
