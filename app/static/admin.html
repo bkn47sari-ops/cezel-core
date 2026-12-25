@@ -25,6 +25,9 @@
     .core strong{display:block;font-size:18px;margin-bottom:6px}
     .status{display:inline-block;border-radius:20px;padding:4px 9px;background:#3c3320;color:#e8c96d;font-size:12px}
     .list{display:grid;gap:9px}
+    .evaluation{display:grid;grid-template-columns:1fr auto;gap:8px;align-items:center}
+    .score{font-size:20px;font-weight:800;color:#e1bd63}
+    .empty{color:#9b9da5;font-size:13px}
     .item{padding:12px;border-radius:9px;background:#141619;border:1px solid #303239;overflow-wrap:anywhere}
     .item b{display:block;margin-bottom:4px}
     .hidden{display:none!important}
@@ -49,6 +52,7 @@
     <section class="panel"><h2>Çekirdek durumları</h2><div class="grid" id="cores"></div></section>
     <section class="panel"><h2>Gelişim önerileri</h2><div class="list" id="proposals"></div></section>
     <section class="panel"><h2>Çekirdek hafızaları</h2><div class="grid" id="memories"></div></section>
+    <section class="panel"><h2>Değerlendirme geçmişi</h2><p class="muted">Son 10 kayıt, çekirdek bazında. Rapor ayrıntıları veritabanında korunur.</p><div class="grid" id="evaluations"></div></section>
   </section>
 </main>
 <script>
@@ -77,13 +81,18 @@
   }
   async function refresh() {
     setMessage("");
-    const [models, proposals, ...memoryResults] = await Promise.all([
+    const [models, proposals, ...coreResults] = await Promise.all([
       api("/internal/models"),
       api("/internal/evolution/proposals"),
       api("/internal/memory/AI-1"),
       api("/internal/memory/AI-2"),
-      api("/internal/memory/AI-3")
+      api("/internal/memory/AI-3"),
+      api("/internal/evaluations/AI-1?limit=10"),
+      api("/internal/evaluations/AI-2?limit=10"),
+      api("/internal/evaluations/AI-3?limit=10")
     ]);
+    const memoryResults = coreResults.slice(0, 3);
+    const evaluationResults = coreResults.slice(3);
     $("cores").replaceChildren();
     models.cores.forEach(core => {
       const card = document.createElement("div");
@@ -115,6 +124,27 @@
         card.appendChild(item);
       });
       $("memories").appendChild(card);
+    });
+    $("evaluations").replaceChildren();
+    evaluationResults.forEach(result => {
+      const card = document.createElement("div");
+      card.className = "core";
+      addText(card, "strong", result.core + " · " + result.count + " değerlendirme");
+      if (!result.evaluations.length) {
+        addText(card, "div", "Henüz değerlendirme yok.").className = "empty";
+      }
+      result.evaluations.forEach(entry => {
+        const item = document.createElement("div");
+        item.className = "item evaluation";
+        const details = document.createElement("div");
+        addText(details, "b", entry.evaluation_type === "self_evaluation" ? "Öz değerlendirme" : "Uyarlamalı iyileştirme");
+        addText(details, "small", new Date(entry.created_at).toLocaleString("tr-TR"));
+        const score = addText(item, "span", Number(entry.score).toFixed(1) + "/100");
+        score.className = "score";
+        item.prepend(details);
+        card.appendChild(item);
+      });
+      $("evaluations").appendChild(card);
     });
     $("updated").textContent = "Son güncelleme: " + new Date().toLocaleString("tr-TR");
   }
