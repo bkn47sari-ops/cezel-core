@@ -1293,7 +1293,7 @@ def test_intelligence_blueprint_rejects_invalid_mode(client):
     assert response.status_code == 422
 
 
-def test_core_message_cannot_be_acknowledged_twice(client, monkeypatch):
+def test_core_message_acknowledgement_is_idempotent(client, monkeypatch):
     monkeypatch.setenv("CEZEL_AI_1_TOKEN", "ai-one-secret")
     monkeypatch.setenv("CEZEL_AI_2_TOKEN", "ai-two-secret")
     sent = client.post(
@@ -1303,8 +1303,13 @@ def test_core_message_cannot_be_acknowledged_twice(client, monkeypatch):
     ).json()["message"]
     url = f"/internal/cores/AI-2/messages/{sent['message_id']}/ack"
     headers = {"Authorization": "Bearer ai-two-secret"}
-    assert client.post(url, headers=headers).status_code == 200
-    assert client.post(url, headers=headers).status_code == 409
+    first = client.post(url, headers=headers)
+    repeated = client.post(url, headers=headers)
+    assert first.status_code == 200
+    assert first.json()["already_acknowledged"] is False
+    assert repeated.status_code == 200
+    assert repeated.json()["already_acknowledged"] is True
+    assert repeated.json()["message"]["status"] == "acknowledged"
 
 
 def test_core_validation_endpoint_requires_core_token_and_returns_report(client, monkeypatch):
