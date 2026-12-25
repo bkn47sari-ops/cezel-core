@@ -482,6 +482,50 @@ def orchestrator_plan(request: OrchestratorPlanRequest) -> dict[str, object]:
     }
 
 
+
+
+def _dispatch_ready_plan_tasks(plan_id: str) -> list[dict[str, object]]:
+    """Queue only plan tasks whose dependencies have all completed."""
+    queued: list[dict[str, object]] = []
+    for candidate in storage.list_tasks_for_plan(plan_id):
+        if candidate["status"] != "planned_not_dispatched":
+            continue
+        dependencies = storage.get_task_dependencies(candidate["task_id"])
+        if any(item["status"] != "completed" for item in dependencies):
+            continue
+        task = storage.transition_task(
+            candidate["task_id"],
+            ["planned_not_dispatched"],
+            "queued_waiting_for_worker",
+        )
+        if task is not None:
+            storage.record_audit_event(
+                "orchestrator.task_auto_queued",
+                "admin",
+                task["assigned_core"],
+                task["task_id"],
+            )
+            queued.append(task)
+    return queued
+
+
+@app.post("/internal/orchestrator/plans/{plan_id}/dispatch", dependencies=[Depends(require_token)])
+def dispatch_orchestrator_plan(plan_id: str) -> dict[str, object]:
+    tasks = storage.list_tasks_for_plan(plan_id)
+    if not tasks:
+        raise HTTPException(status_code=404, detail="Orchestrator plan not found")
+    queued = _dispatch_ready_plan_tasks(plan_id)
+    refreshed = storage.list_tasks_for_plan(plan_id)
+    return {
+        "plan_id": plan_id,
+        "status": "queued" if queued else "waiting_for_dependencies",
+        "queued_task_ids": [task["task_id"] for task in queued],
+        "tasks": refreshed,
+        "execution": "waiting_for_workers",
+        "message": "Eligible tasks are queued. Workers must claim and execute them; no model is invoked by the API.",
+    }
+
+
 @app.get("/internal/orchestrator/plans/{plan_id}/result", dependencies=[Depends(require_token)])
 def orchestrator_plan_result(plan_id: str) -> dict[str, object]:
     tasks = storage.list_tasks_for_plan(plan_id)
@@ -615,7 +659,21 @@ def worker_complete(task_id: str, request: WorkerFinishRequest) -> dict[str, obj
             raise HTTPException(status_code=404, detail="Task not found")
         raise HTTPException(status_code=409, detail="Worker does not own an active lease for this task")
     storage.record_audit_event("task.complete", request.worker_id, task["assigned_core"], task_id)
-    return {"task": task, "message": "Task marked completed by its lease owner."}
+    plan_ids = [
+        item.split("=", 1)[1]
+        for item in task.get("constraints", [])
+        if item.startswith("orchestrator_plan_id=")
+    ]
+    auto_queued: list[str] = []
+    for plan_id in plan_ids:
+        auto_queued.extend(
+            item["task_id"] for item in _dispatch_ready_plan_tasks(plan_id)
+        )
+    return {
+        "task": task,
+        "auto_queued_task_ids": auto_queued,
+        "message": "Task marked completed. Newly eligible dependent tasks were queued automatically.",
+    }
 
 
 @app.post("/internal/worker/{task_id}/fail", dependencies=[Depends(require_worker_token)])
