@@ -263,6 +263,7 @@ class MemoryWrite(BaseModel):
 
 class CoreMessageWrite(BaseModel):
     sender_core: Core
+    message_id: str | None = Field(default=None, min_length=1, max_length=80)
     task_id: str | None = Field(default=None, max_length=80)
     payload: dict[str, object]
 
@@ -868,21 +869,31 @@ def send_core_message(
         raise HTTPException(status_code=422, detail="Message payload must be JSON serializable")
     if payload_size > 16384:
         raise HTTPException(status_code=413, detail="Message payload exceeds 16 KiB")
-    message_id = str(uuid.uuid4())
-    message = storage.create_core_message(
-        message_id=message_id,
-        sender_core=request.sender_core,
-        recipient_core=recipient_core,
-        task_id=request.task_id,
-        payload=request.payload,
-    )
-    storage.record_audit_event(
-        "core.message_sent",
-        _core_actor_scope(request.sender_core, authorization),
-        recipient_core,
-        message_id,
-    )
-    return {"message": message, "delivery": "pending_acknowledgement"}
+    message_id = request.message_id or str(uuid.uuid4())
+    previous = storage.get_core_message(message_id)
+    try:
+        message = storage.create_core_message(
+            message_id=message_id,
+            sender_core=request.sender_core,
+            recipient_core=recipient_core,
+            task_id=request.task_id,
+            payload=request.payload,
+        )
+    except ValueError:
+        raise HTTPException(status_code=409, detail="message_id already exists with different content")
+    replayed = previous is not None
+    if not replayed:
+        storage.record_audit_event(
+            "core.message_sent",
+            _core_actor_scope(request.sender_core, authorization),
+            recipient_core,
+            message_id,
+        )
+    return {
+        "message": message,
+        "delivery": "pending_acknowledgement",
+        "replayed": replayed,
+    }
 
 
 @app.get("/internal/cores/{core}/messages")
