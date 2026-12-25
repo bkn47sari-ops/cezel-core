@@ -23,7 +23,8 @@ def generate(core: str, message: str) -> dict[str, object]:
         "https://api.openai.com/v1",
     ).strip().rstrip("/")
     parsed = urlsplit(base_url)
-    if parsed.scheme != "https" or not parsed.netloc or parsed.username or parsed.password:
+    if (parsed.scheme != "https" or not parsed.netloc or parsed.username or parsed.password
+            or parsed.query or parsed.fragment):
         raise ValueError("OpenAI-compatible base URL must be a valid HTTPS URL")
 
     model = os.getenv("CEZEL_OPENAI_COMPATIBLE_MODEL", "").strip()
@@ -58,7 +59,13 @@ def generate(core: str, message: str) -> dict[str, object]:
         with urlopen(request, timeout=timeout) as response:
             if response.status != 200:
                 raise RuntimeError("Inference provider returned an unsuccessful status")
-            result = json.loads(response.read(1_000_001).decode("utf-8"))
+            raw_response = response.read(1_000_001)
+            if len(raw_response) > 1_000_000:
+                raise ValueError("Inference provider response exceeds the 1 MB limit")
+            try:
+                result = json.loads(raw_response.decode("utf-8"))
+            except (UnicodeDecodeError, json.JSONDecodeError) as exc:
+                raise ValueError("Inference provider returned invalid JSON") from exc
     except HTTPError as exc:
         raise RuntimeError(f"Inference provider returned HTTP {exc.code}") from exc
     except (URLError, TimeoutError, OSError) as exc:
