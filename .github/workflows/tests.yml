@@ -53,7 +53,19 @@ jobs:
       - name: Verify PostgreSQL logical backup and isolated restore
         env:
           CEZEL_RESTORE_DATABASE_URL: postgresql://cezel:cezel-test-password@localhost:5432/cezel_restore
+        working-directory: source
         run: |
+          marker="backup-restore-${GITHUB_RUN_ID}"
+          psql "$CEZEL_DATABASE_URL" -v ON_ERROR_STOP=1 -v marker="$marker" <<'SQL'
+          INSERT INTO memories (core, memory_key, content)
+          VALUES ('AI-1', :'marker', 'restore-verification-payload');
+          INSERT INTO knowledge_nodes (node_id, node_type, label, external_ref, metadata_json)
+          VALUES
+            (:'marker' || '-source', 'decision', 'Backup source', :'marker' || '-source', '{}'),
+            (:'marker' || '-target', 'evidence', 'Backup target', :'marker' || '-target', '{}');
+          INSERT INTO knowledge_edges (edge_id, source_node_id, target_node_id, relation_type, metadata_json)
+          VALUES (:'marker' || '-edge', :'marker' || '-source', :'marker' || '-target', 'references', '{}');
+          SQL
           docker run --rm --network host -e PGPASSWORD=cezel-test-password -v /tmp:/backup postgres:16 pg_dump --host=127.0.0.1 --port=5432 --username=cezel --dbname=cezel_test --format=custom --no-owner --no-acl --file=/backup/cezel-ci.dump
           docker run --rm -v /tmp:/backup postgres:16 pg_restore --list /backup/cezel-ci.dump >/dev/null
           psql "$CEZEL_DATABASE_URL" -v ON_ERROR_STOP=1 -c "CREATE DATABASE cezel_restore"
@@ -62,11 +74,17 @@ jobs:
           restored_tables="$(psql "$CEZEL_RESTORE_DATABASE_URL" -Atqc "SELECT COUNT(*) FROM information_schema.tables WHERE table_schema = 'public' AND table_type = 'BASE TABLE'")"
           source_migrations="$(psql "$CEZEL_DATABASE_URL" -Atqc "SELECT COUNT(*) || ':' || COALESCE(MAX(version), 0) FROM schema_migrations")"
           restored_migrations="$(psql "$CEZEL_RESTORE_DATABASE_URL" -Atqc "SELECT COUNT(*) || ':' || COALESCE(MAX(version), 0) FROM schema_migrations")"
+          restored_memory="$(psql "$CEZEL_RESTORE_DATABASE_URL" -Atqc "SELECT COUNT(*) FROM memories WHERE memory_key = '$marker' AND content = 'restore-verification-payload'")"
+          restored_edge="$(psql "$CEZEL_RESTORE_DATABASE_URL" -Atqc "SELECT COUNT(*) FROM knowledge_edges e JOIN knowledge_nodes s ON s.node_id = e.source_node_id JOIN knowledge_nodes t ON t.node_id = e.target_node_id WHERE e.edge_id = '$marker-edge'")"
           test "$source_tables" -gt 0
           test "$source_tables" = "$restored_tables"
           test "$source_migrations" = "$restored_migrations"
-          echo "Verified restored public table count: $restored_tables"
-          echo "Verified restored migration count and latest version: $restored_migrations"
+          test "$restored_memory" = "1"
+          test "$restored_edge" = "1"
+          CEZEL_DATABASE_URL="$CEZEL_RESTORE_DATABASE_URL" PYTHONPATH="$PWD" python -c "from app import storage; storage.initialize(); status=storage.migration_status(); integrity=storage.database_integrity_check(); assert status['healthy'], status; assert integrity['healthy'], integrity; print('Restored application DB checks:', status['current_version'], integrity['engine'])"
+          echo "Verified restored table count: $restored_tables"
+          echo "Verified restored migrations: $restored_migrations"
+          echo "Verified restored memory and linked knowledge-graph edge."
       - name: Build deployment container
         working-directory: source
         run: docker build --tag cezel-core:ci .
