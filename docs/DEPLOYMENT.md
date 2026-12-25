@@ -44,8 +44,9 @@ environment variable is honored.
 3. Provision PostgreSQL and configure runtime secrets.
 4. Deploy a single API instance for the initial migration. The migration runner
    does not yet provide distributed migration locking.
-5. Verify `GET /health` and authenticated `GET /ready` behavior in the
-   deployment environment. `/health` is liveness; `/ready` checks the DB.
+5. Verify `GET /health` and `GET /ready` in the deployment environment.
+   Both endpoints are currently public; `/health` is liveness and `/ready`
+   checks database connectivity. Do not expose database details in either response.
 6. Verify the admin console at `/admin` using the administrator token.
 7. Configure and test an inference provider explicitly if model responses are
    required. Without a configured inference backend, `/internal/chat` remains
