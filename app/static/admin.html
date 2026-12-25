@@ -276,6 +276,45 @@
       addText(item,"b",task.task_type + " · " + task.assigned_core);
       addText(item,"div",task.objective);
       addText(item,"small","Durum: " + task.status + " · Deneme: " + task.attempt_count);
+      const historyButton = addText(item,"button","Deneme geçmişini göster");
+      historyButton.type = "button";
+      const historyArea = document.createElement("div");
+      historyArea.className = "list";
+      historyButton.addEventListener("click", async () => {
+        if (historyArea.dataset.loaded === "true") {
+          historyArea.hidden = !historyArea.hidden;
+          historyButton.textContent = historyArea.hidden ? "Deneme geçmişini göster" : "Deneme geçmişini gizle";
+          return;
+        }
+        historyButton.disabled = true;
+        historyButton.textContent = "Geçmiş yükleniyor…";
+        try {
+          const history = await api("/internal/operations/tasks/" + encodeURIComponent(task.task_id) + "/attempts");
+          historyArea.replaceChildren();
+          if (!history.attempts.length) {
+            addText(historyArea,"small","Bu görev için henüz worker denemesi kaydedilmedi.");
+          }
+          history.attempts.forEach(attempt => {
+            const row = document.createElement("div");
+            row.className = "item";
+            addText(row,"b","Deneme #" + attempt.attempt_number + " · " + attempt.outcome);
+            addText(row,"small","Worker: " + (attempt.worker_id || "atanmamış") +
+              " · Başlangıç: " + (attempt.started_at || "bilinmiyor") +
+              " · Bitiş: " + (attempt.finished_at || "devam ediyor"));
+            if (attempt.error_message) addText(row,"div","Hata: " + attempt.error_message);
+            historyArea.appendChild(row);
+          });
+          historyArea.dataset.loaded = "true";
+          item.appendChild(historyArea);
+          historyButton.textContent = "Deneme geçmişini gizle";
+        } catch (error) {
+          addText(historyArea,"small","Geçmiş alınamadı: " + error.message);
+          item.appendChild(historyArea);
+          historyButton.textContent = "Tekrar dene";
+        } finally {
+          historyButton.disabled = false;
+        }
+      });
       $("tasks").appendChild(item);
     });
 
