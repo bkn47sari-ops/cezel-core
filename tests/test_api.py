@@ -3001,3 +3001,57 @@ def test_core_token_can_only_invoke_its_own_inference_backend(client, monkeypatc
     assert events[0]["actor_scope"] == "AI-1"
     assert events[0]["core"] == "AI-1"
     assert "private task" not in str(events)
+
+
+
+def test_core_can_disable_global_inference_fallback(client, monkeypatch):
+    import sys
+    import types
+
+    module = types.ModuleType("test_cezel_fallback_backend")
+    module.generate = lambda core, message: {"response": f"shared:{core}:{message}"}
+    monkeypatch.setitem(sys.modules, "test_cezel_fallback_backend", module)
+    monkeypatch.setenv("CEZEL_INFERENCE_BACKEND", "test_cezel_fallback_backend:generate")
+    monkeypatch.setenv("CEZEL_AI_1_ALLOW_GLOBAL_FALLBACK", "false")
+
+    ai1 = client.post(
+        "/internal/chat",
+        headers=auth(),
+        json={"core": "AI-1", "message": "Hello"},
+    )
+    ai2 = client.post(
+        "/internal/chat",
+        headers=auth(),
+        json={"core": "AI-2", "message": "Hello"},
+    )
+
+    assert ai1.status_code == 503
+    assert ai2.status_code == 200
+    statuses = client.get("/internal/models", headers=auth()).json()["inference_by_core"]
+    assert statuses["AI-1"]["ready"] is False
+    assert statuses["AI-1"]["global_fallback_allowed"] is False
+    assert statuses["AI-2"]["ready"] is True
+    assert statuses["AI-2"]["source"] == "global_fallback"
+
+
+def test_core_specific_backend_works_when_global_fallback_is_disabled(client, monkeypatch):
+    import sys
+    import types
+
+    shared = types.ModuleType("test_cezel_shared_backend")
+    shared.generate = lambda core, message: {"response": "shared"}
+    dedicated = types.ModuleType("test_cezel_ai1_backend")
+    dedicated.generate = lambda core, message: {"response": "dedicated"}
+    monkeypatch.setitem(sys.modules, "test_cezel_shared_backend", shared)
+    monkeypatch.setitem(sys.modules, "test_cezel_ai1_backend", dedicated)
+    monkeypatch.setenv("CEZEL_INFERENCE_BACKEND", "test_cezel_shared_backend:generate")
+    monkeypatch.setenv("CEZEL_AI_1_INFERENCE_BACKEND", "test_cezel_ai1_backend:generate")
+    monkeypatch.setenv("CEZEL_AI_1_ALLOW_GLOBAL_FALLBACK", "false")
+
+    response = client.post(
+        "/internal/chat",
+        headers=auth(),
+        json={"core": "AI-1", "message": "Hello"},
+    )
+    assert response.status_code == 200
+    assert response.json()["response"] == "dedicated"
