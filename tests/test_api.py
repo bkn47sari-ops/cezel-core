@@ -3132,3 +3132,81 @@ def test_orchestrator_dispatch_rejects_unknown_plan(client):
         headers=auth(),
     )
     assert response.status_code == 404
+
+
+def test_evaluation_history_persists_reports_without_submitted_output(client):
+    payload = {
+        "summary": "Reviewed calculation",
+        "assumptions": ["SI units"],
+        "reasoning_steps": ["Convert units", "Apply formula"],
+        "claims": {"answer": 42},
+        "open_questions": ["Confirm tolerance"],
+    }
+    created = client.post(
+        "/internal/self-evaluation/AI-1/result",
+        headers=auth(),
+        json=payload,
+    )
+    assert created.status_code == 200
+    body = created.json()
+    assert body["evaluation_id"]
+    assert body["score"] == 100
+
+    history = client.get("/internal/evaluations/AI-1", headers=auth())
+    assert history.status_code == 200
+    assert history.json()["count"] == 1
+    saved = history.json()["evaluations"][0]
+    assert saved["evaluation_id"] == body["evaluation_id"]
+    assert saved["evaluation_type"] == "self_evaluation"
+    assert saved["score"] == 100
+    assert "summary" not in saved["report"]
+    assert saved["report"]["score"] == 100
+
+    detail = client.get(
+        f"/internal/evaluations/AI-1/{body['evaluation_id']}", headers=auth()
+    )
+    assert detail.status_code == 200
+    assert detail.json()["evaluation"]["evaluation_id"] == body["evaluation_id"]
+
+
+def test_evaluation_history_is_core_scoped_and_limit_is_bounded(client, monkeypatch):
+    monkeypatch.setenv("CEZEL_AI_1_TOKEN", "ai-one-secret")
+    monkeypatch.setenv("CEZEL_AI_2_TOKEN", "ai-two-secret")
+    denied = client.get("/internal/evaluations/AI-1")
+    assert denied.status_code == 401
+
+    wrong_core = client.get(
+        "/internal/evaluations/AI-1",
+        headers={"Authorization": "Bearer ai-two-secret"},
+    )
+    assert wrong_core.status_code == 403
+
+    invalid_limit = client.get(
+        "/internal/evaluations/AI-1?limit=101",
+        headers={"Authorization": "Bearer ai-one-secret"},
+    )
+    assert invalid_limit.status_code == 422
+
+
+def test_adaptive_improvement_is_saved_in_evaluation_history(client):
+    payload = {
+        "summary": "Incomplete output",
+        "assumptions": ["Assumption"],
+        "reasoning_steps": ["Step"],
+        "claims": {},
+        "open_questions": [],
+    }
+    created = client.post(
+        "/internal/adaptive-improvement/AI-1/result",
+        headers=auth(),
+        json=payload,
+    )
+    assert created.status_code == 200
+    evaluation_id = created.json()["evaluation_id"]
+    history = client.get("/internal/evaluations/AI-1", headers=auth())
+    assert history.status_code == 200
+    assert any(
+        item["evaluation_id"] == evaluation_id
+        and item["evaluation_type"] == "adaptive_improvement"
+        for item in history.json()["evaluations"]
+    )
