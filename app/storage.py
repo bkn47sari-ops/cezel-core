@@ -505,6 +505,28 @@ def list_core_messages(recipient_core: str, limit: int = 100) -> list[dict[str, 
     return results
 
 
+
+def list_all_core_messages(limit: int = 100) -> list[dict[str, Any]]:
+    """Return a bounded admin view of message traffic, including acknowledged handoffs."""
+    bounded_limit = max(1, min(int(limit), 200))
+    with connect() as db:
+        rows = _execute(
+            db,
+            """SELECT message_id, sender_core, recipient_core, task_id,
+                      payload_json, status, created_at, acknowledged_at
+               FROM core_messages
+               ORDER BY created_at DESC, message_id DESC LIMIT ?""",
+            (bounded_limit,),
+        ).fetchall()
+    results = []
+    for row in rows:
+        item = dict(row)
+        item["payload"] = json.loads(item.pop("payload_json"))
+        results.append(item)
+    return results
+
+
+
 def acknowledge_core_message(message_id: str, recipient_core: str) -> dict[str, Any] | None:
     with connect() as db:
         cursor = _execute(
