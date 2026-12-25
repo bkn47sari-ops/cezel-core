@@ -51,7 +51,7 @@
     </div>
     <section class="panel"><h2>Sistem sağlığı</h2><div class="grid" id="system-health"></div></section>
     <section class="panel"><h2>Çekirdek durumları</h2><div class="grid" id="cores"></div></section>
-    <section class="panel"><h2>Görev koordinasyonu</h2><div class="grid" id="task-summary"></div><h3 class="muted">Worker ve yeniden deneme izlemesi</h3><div class="grid" id="worker-summary"></div><div class="list" id="worker-alerts"></div><h3 class="muted">Orkestrasyon planları · son 30 görev</h3><div class="list" id="plan-groups"></div><h3 class="muted">Son görevler</h3><div class="list" id="tasks"></div><h3 class="muted">Çekirdekler arası mesaj trafiği · son 100</h3><div class="list" id="messages"></div></section>
+    <section class="panel"><h2>Görev koordinasyonu</h2><div class="grid" id="task-summary"></div><h3 class="muted">Worker ve yeniden deneme izlemesi</h3><div class="grid" id="worker-summary"></div><h3 class="muted">Worker performansı</h3><div class="grid" id="attempt-metrics"></div><div class="grid" id="worker-performance"></div><div class="grid" id="core-performance"></div><div class="list" id="worker-alerts"></div><h3 class="muted">Orkestrasyon planları · son 30 görev</h3><div class="list" id="plan-groups"></div><h3 class="muted">Son görevler</h3><div class="list" id="tasks"></div><h3 class="muted">Çekirdekler arası mesaj trafiği · son 100</h3><div class="list" id="messages"></div></section>
     <section class="panel"><h2>Gelişim önerileri</h2><div class="list" id="proposals"></div></section>
     <section class="panel"><h2>Çekirdek hafızaları</h2><div class="grid" id="memories"></div></section>
     <section class="panel"><h2>Değerlendirme geçmişi</h2><p class="muted">Son 10 kayıt, çekirdek bazında. Rapor ayrıntıları veritabanında korunur.</p><div class="grid" id="evaluations"></div></section>
@@ -173,6 +173,39 @@
       addText(card,"strong",String(value));
       $("worker-summary").appendChild(card);
     });
+    $("attempt-metrics").replaceChildren();
+    const attemptStats = taskOps.attempts || {};
+    [
+      ["Toplam deneme", attemptStats.total ?? 0],
+      ["Başarılı deneme", attemptStats.completed ?? 0],
+      ["Başarısız deneme", attemptStats.failed ?? 0],
+      ["Devam eden deneme", attemptStats.in_progress ?? 0],
+      ["Başarı oranı", attemptStats.success_rate_percent == null ? "—" : attemptStats.success_rate_percent + "%"],
+      ["Ortalama çalışma", attemptStats.average_duration_seconds == null ? "—" : attemptStats.average_duration_seconds + " sn"]
+    ].forEach(([label,value]) => {
+      const card=document.createElement("div"); card.className="core";
+      addText(card,"div",label).className="muted";
+      addText(card,"strong",String(value));
+      $("attempt-metrics").appendChild(card);
+    });
+    function renderPerformance(targetId, data, heading) {
+      const target=$(targetId); target.replaceChildren();
+      const title=addText(target,"div",heading); title.className="muted";
+      const entries=Object.entries(data || {});
+      if (!entries.length) {
+        addText(target,"div","Henüz ölçülmüş deneme yok.").className="empty";
+        return;
+      }
+      entries.sort((a,b)=>a[0].localeCompare(b[0])).forEach(([name,stats])=>{
+        const item=document.createElement("div"); item.className="core";
+        addText(item,"b",name);
+        addText(item,"div","Deneme: "+stats.attempts+" · Başarılı: "+stats.completed+" · Başarısız: "+stats.failed);
+        addText(item,"small","Başarı oranı: "+(stats.success_rate_percent == null ? "—" : stats.success_rate_percent+"%"));
+        target.appendChild(item);
+      });
+    }
+    renderPerformance("worker-performance",taskOps.by_worker,"Worker bazında");
+    renderPerformance("core-performance",taskOps.by_core,"Çekirdek bazında");
     const monitoredTasks = tasks.tasks.filter(task =>
       task.status === "worker_claimed" || task.status === "failed" ||
       Number(task.attempt_count || 0) > 1
