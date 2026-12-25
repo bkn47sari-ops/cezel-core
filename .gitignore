@@ -1,8 +1,30 @@
+# Python
 __pycache__/
 *.py[cod]
+.pytest_cache/
+.coverage
+htmlcov/
+.tox/
+.mypy_cache/
+.ruff_cache/
+
+# Virtual environments
 .venv/
 venv/
+
+# Local secrets and environment files
 .env
+.env.*
+!.env.example
+
+# Local databases, backups, and exports
 *.db
 *.sqlite3
-.pytest_cache/
+*.sqlite
+*.dump
+*.backup
+backups/
+restore-drills/
+
+# Runtime artifacts
+*.log
