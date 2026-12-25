@@ -31,7 +31,10 @@ def backup_database(source: Path, destination: Path) -> Path:
                 if not result or result[0] != "ok":
                     raise RuntimeError("SQLite backup integrity check failed")
         os.chmod(temporary, 0o600)
-        os.replace(temporary, destination)
+        # Create the final name atomically without replacing an existing backup.
+        # The temporary file is in the same directory, so the hard link is local.
+        os.link(temporary, destination)
+        temporary.unlink()
         return destination
     finally:
         if temporary.exists():
