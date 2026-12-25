@@ -20,7 +20,9 @@ class InferenceConfigurationError(RuntimeError):
 
 def load_backend(core: str | None = None) -> Backend:
     core_spec = os.getenv(f"CEZEL_{core.replace('-', '_')}_INFERENCE_BACKEND", "").strip() if core else ""
-    spec = core_spec or os.getenv("CEZEL_INFERENCE_BACKEND", "").strip()
+    fallback_allowed = os.getenv(f"CEZEL_{core.replace('-', '_')}_ALLOW_GLOBAL_FALLBACK", "true").strip().lower() not in {"0", "false", "no", "off"} if core else True
+    global_spec = os.getenv("CEZEL_INFERENCE_BACKEND", "").strip()
+    spec = core_spec or (global_spec if fallback_allowed else "")
     if not spec:
         raise InferenceConfigurationError("No inference model is configured")
     if ":" not in spec:
@@ -41,13 +43,15 @@ def load_backend(core: str | None = None) -> Backend:
 def backend_status(core: str | None = None) -> dict[str, object]:
     core_spec = os.getenv(f"CEZEL_{core.replace('-', '_')}_INFERENCE_BACKEND", "").strip() if core else ""
     global_spec = os.getenv("CEZEL_INFERENCE_BACKEND", "").strip()
-    if not core_spec and not global_spec:
-        return {"configured": False, "ready": False, "status": "not_configured", "scope": core or "global"}
+    fallback_allowed = os.getenv(f"CEZEL_{core.replace('-', '_')}_ALLOW_GLOBAL_FALLBACK", "true").strip().lower() not in {"0", "false", "no", "off"} if core else True
+    effective_global_spec = global_spec if fallback_allowed else ""
+    if not core_spec and not effective_global_spec:
+        return {"configured": False, "ready": False, "status": "not_configured", "scope": core or "global", "global_fallback_allowed": fallback_allowed}
     try:
         load_backend(core)
     except InferenceConfigurationError:
-        return {"configured": True, "ready": False, "status": "invalid_configuration"}
-    return {"configured": True, "ready": True, "status": "backend_loaded", "scope": core or "global", "source": "core_specific" if core_spec else "global_fallback"}
+        return {"configured": True, "ready": False, "status": "invalid_configuration", "scope": core or "global", "global_fallback_allowed": fallback_allowed}
+    return {"configured": True, "ready": True, "status": "backend_loaded", "scope": core or "global", "source": "core_specific" if core_spec else "global_fallback", "global_fallback_allowed": fallback_allowed}
 
 
 def generate(core: str, message: str) -> dict[str, Any]:
