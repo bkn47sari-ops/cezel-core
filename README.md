@@ -6,6 +6,7 @@ CEZEL AI Evolution: the private-first API foundation for the CEZEL AI ecosystem.
 
 - FastAPI service with public `/health` liveness and `/ready` database-readiness endpoints.
 - SQLite backup utility at `python -m tools.backup_sqlite`: uses SQLite's online backup API, verifies the backup with `PRAGMA integrity_check`, writes files with owner-only permissions, and refuses PostgreSQL URLs so provider-native PostgreSQL backups are used instead.
+- Read-only SQLite backup verifier at `python -m tools.verify_sqlite_backup path/to/backup.sqlite3`: checks SQLite integrity, foreign-key consistency, and migration-version metadata without modifying the file.
 - Browser-based administration dashboard at `/admin`; the page shell is public, but all data requests require the administrator bearer token.
 - Bearer-token protected internal endpoints.
 - Global 2 MiB declared request-body limit with explicit rejection of malformed `Content-Length` headers.
