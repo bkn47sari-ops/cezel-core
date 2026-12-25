@@ -246,3 +246,28 @@ def test_migration_status_detects_missing_and_unexpected_versions(tmp_path, monk
     assert damaged["current_version"] == 999
 
 
+
+
+def test_database_integrity_check_reports_sqlite_health_and_foreign_key_damage(tmp_path, monkeypatch):
+    monkeypatch.setattr(storage, "DATABASE_URL", "")
+    monkeypatch.setattr(storage, "DB_PATH", str(tmp_path / "integrity-check.db"))
+    storage.initialize()
+
+    healthy = storage.database_integrity_check()
+    assert healthy["healthy"] is True
+    assert healthy["engine"] == "sqlite"
+    assert healthy["quick_check"] == ["ok"]
+    assert healthy["foreign_key_violations"] == []
+
+    with storage.connect() as db:
+        db.execute("PRAGMA foreign_keys = OFF")
+        db.execute(
+            """INSERT INTO knowledge_edges
+               (edge_id, source_node_id, target_node_id, relation_type, metadata_json)
+               VALUES ('orphan-edge', 'missing-source', 'missing-target', 'references', '{}')"""
+        )
+
+    damaged = storage.database_integrity_check()
+    assert damaged["healthy"] is False
+    assert len(damaged["foreign_key_violations"]) == 2
+    assert all(item["table"] == "knowledge_edges" for item in damaged["foreign_key_violations"])
