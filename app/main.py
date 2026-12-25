@@ -656,13 +656,28 @@ def cancel_task(task_id: str) -> dict[str, object]:
 
 @app.post("/internal/chat", dependencies=[Depends(require_token)])
 def chat(request: ChatRequest) -> dict[str, object]:
+    request_id = str(uuid.uuid4())
+    actor = "admin"
     try:
-        return inference.generate(request.core, request.message)
+        result = inference.generate(request.core, request.message)
+        storage.record_audit_event(
+            "inference.completed", actor, request.core, request_id
+        )
+        return {**result, "request_id": request_id}
     except inference.InferenceConfigurationError as exc:
+        storage.record_audit_event(
+            "inference.unavailable", actor, request.core, request_id
+        )
         raise HTTPException(status_code=503, detail=str(exc))
     except (TypeError, ValueError):
+        storage.record_audit_event(
+            "inference.invalid_response", actor, request.core, request_id
+        )
         raise HTTPException(status_code=502, detail="Inference backend returned an invalid response")
     except Exception:
+        storage.record_audit_event(
+            "inference.failed", actor, request.core, request_id
+        )
         raise HTTPException(status_code=502, detail="Inference backend request failed")
 
 
