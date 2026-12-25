@@ -3179,7 +3179,8 @@ def test_evaluation_history_is_core_scoped_and_limit_is_bounded(client, monkeypa
         "/internal/evaluations/AI-1",
         headers={"Authorization": "Bearer ai-two-secret"},
     )
-    assert wrong_core.status_code == 403
+    # A token belonging to another core is invalid for this route.
+    assert wrong_core.status_code == 401
 
     invalid_limit = client.get(
         "/internal/evaluations/AI-1?limit=101",
