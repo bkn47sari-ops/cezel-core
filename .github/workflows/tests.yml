@@ -50,6 +50,21 @@ jobs:
       - name: Run API tests
         working-directory: source
         run: PYTHONPATH="$PWD" python -m pytest -q
+      - name: Verify PostgreSQL logical backup and isolated restore
+        env:
+          CEZEL_RESTORE_DATABASE_URL: postgresql://cezel:cezel-test-password@localhost:5432/cezel_restore
+        run: |
+          sudo apt-get update
+          sudo apt-get install --yes postgresql-client
+          pg_dump --format=custom --no-owner --no-acl --file=/tmp/cezel-ci.dump "$CEZEL_DATABASE_URL"
+          pg_restore --list /tmp/cezel-ci.dump >/dev/null
+          createdb "$CEZEL_RESTORE_DATABASE_URL"
+          pg_restore --exit-on-error --no-owner --no-acl --dbname="$CEZEL_RESTORE_DATABASE_URL" /tmp/cezel-ci.dump
+          source_tables="$(psql "$CEZEL_DATABASE_URL" -Atqc "SELECT COUNT(*) FROM information_schema.tables WHERE table_schema = 'public' AND table_type = 'BASE TABLE'")"
+          restored_tables="$(psql "$CEZEL_RESTORE_DATABASE_URL" -Atqc "SELECT COUNT(*) FROM information_schema.tables WHERE table_schema = 'public' AND table_type = 'BASE TABLE'")"
+          test "$source_tables" -gt 0
+          test "$source_tables" = "$restored_tables"
+          echo "Verified restored public table count: $restored_tables"
       - name: Build deployment container
         working-directory: source
         run: docker build --tag cezel-core:ci .
