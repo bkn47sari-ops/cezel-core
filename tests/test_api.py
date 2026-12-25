@@ -3354,6 +3354,45 @@ def test_admin_message_log_requires_auth_and_bounds_limit(client):
     assert response.status_code == 422
 
 
+def test_retryable_worker_failures_are_requeued_with_a_hard_attempt_limit(client):
+    task_id = _create_analysis_task(client)
+    assert client.post(f"/internal/tasks/{task_id}/queue", headers=auth()).status_code == 200
+
+    for attempt in range(1, 4):
+        claimed = client.post(
+            "/internal/worker/claim",
+            headers=worker_auth(),
+            json={"worker_id": f"retry-worker-{attempt}"},
+        )
+        assert claimed.status_code == 200
+        assert claimed.json()["task"]["task_id"] == task_id
+        failed = client.post(
+            f"/internal/worker/{task_id}/fail",
+            headers=worker_auth(),
+            json={
+                "worker_id": f"retry-worker-{attempt}",
+                "error_message": f"temporary failure {attempt}",
+                "retryable": True,
+            },
+        )
+        assert failed.status_code == 200
+        expected_status = "queued_waiting_for_worker" if attempt < 3 else "failed"
+        assert failed.json()["task"]["status"] == expected_status
+        assert failed.json()["retry_scheduled"] is (attempt < 3)
+
+    history = client.get(
+        f"/internal/operations/tasks/{task_id}/attempts", headers=auth()
+    ).json()["attempts"]
+    assert len(history) == 3
+    assert [item["outcome"] for item in history] == ["failed", "failed", "failed"]
+    assert all(item["finished_at"] for item in history)
+    assert client.post(
+        "/internal/worker/claim",
+        headers=worker_auth(),
+        json={"worker_id": "retry-worker-extra"},
+    ).json()["task"] is None
+
+
 def test_task_attempt_history_records_worker_failure_and_requires_admin_auth(client):
     task_id = _create_analysis_task(client)
     assert client.post(f"/internal/tasks/{task_id}/queue", headers=auth()).status_code == 200
