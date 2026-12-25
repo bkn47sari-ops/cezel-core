@@ -400,13 +400,18 @@ def adaptive_improvement_review(
     ]
     counts = storage.record_improvement_observations(core, failed_patterns)
     report = adaptive_improvement.build_improvement_report(core, evaluation, counts)
+    evaluation_id = str(uuid.uuid4())
+    combined_report = {"evaluation": evaluation, "improvement": report}
+    storage.save_evaluation_run(
+        evaluation_id, core, "adaptive_improvement", evaluation["score"], combined_report
+    )
     storage.record_audit_event(
         "core.adaptive_improvement_reviewed",
         _core_actor_scope(core, authorization),
         core,
-        str(len(failed_patterns)),
+        evaluation_id,
     )
-    return {"evaluation": evaluation, "improvement": report}
+    return {"evaluation_id": evaluation_id, **combined_report}
 
 
 @app.post("/internal/self-evaluation/{core}/result")
@@ -420,13 +425,43 @@ def self_evaluate_core_output(
         report = self_evaluation.evaluate_core_result(core, result)
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc))
+    evaluation_id = str(uuid.uuid4())
+    storage.save_evaluation_run(
+        evaluation_id, core, "self_evaluation", report["score"], report
+    )
     storage.record_audit_event(
         "core.result_self_evaluated",
         _core_actor_scope(core, authorization),
         core,
-        str(report["score"]),
+        evaluation_id,
     )
-    return report
+    return {"evaluation_id": evaluation_id, **report}
+
+
+@app.get("/internal/evaluations/{core}",)
+def list_core_evaluations(
+    core: Core,
+    limit: int = 50,
+    authorization: str | None = Header(default=None),
+) -> dict[str, object]:
+    require_core_token(core, authorization)
+    if limit < 1 or limit > 100:
+        raise HTTPException(status_code=422, detail="limit must be between 1 and 100")
+    runs = storage.list_evaluation_runs(core, limit)
+    return {"core": core, "count": len(runs), "evaluations": runs}
+
+
+@app.get("/internal/evaluations/{core}/{evaluation_id}")
+def get_core_evaluation(
+    core: Core,
+    evaluation_id: str,
+    authorization: str | None = Header(default=None),
+) -> dict[str, object]:
+    require_core_token(core, authorization)
+    run = storage.get_evaluation_run(core, evaluation_id)
+    if run is None:
+        raise HTTPException(status_code=404, detail="Evaluation not found")
+    return {"evaluation": run}
 
 
 @app.post("/internal/intelligence/blueprint", dependencies=[Depends(require_token)])
