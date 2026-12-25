@@ -28,6 +28,7 @@ CEZEL AI Evolution: the private-first API foundation for the CEZEL AI ecosystem.
 - Deterministic intelligence blueprint endpoint at `POST /internal/intelligence/blueprint`, with per-core input/output contracts, validation requirements, and explicit non-execution status. This structures work but does not call a model.
 - Pluggable inference boundary: `CEZEL_INFERENCE_BACKEND=package.module:function` configures a shared fallback backend, while `CEZEL_AI_1_INFERENCE_BACKEND`, `CEZEL_AI_2_INFERENCE_BACKEND`, and `CEZEL_AI_3_INFERENCE_BACKEND` can override it independently. The authenticated `/internal/models` endpoint reports readiness per core. Responses are schema-checked; no model or provider is bundled.
 - Inference request traceability: each `/internal/chat` call returns a UUID `request_id` and writes a metadata-only audit event for completion, unavailable configuration, invalid backend output, or backend failure. Prompt and response content are not copied into the audit record.
+- Core-scoped inference authorization: an AI-1, AI-2, or AI-3 credential can call `/internal/chat` only for its matching core; the administrator token retains cross-core access. Inference audit events identify the calling scope without storing prompt or response content.
 - Pluggable cooperative worker runner (`python -m worker.runner`) loads an explicitly configured executor before claiming tasks; no model or default executor is bundled.
 
 ## Core operating protocol
