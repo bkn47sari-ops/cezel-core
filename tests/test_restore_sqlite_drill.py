@@ -137,4 +137,4 @@ def test_restored_database_passes_application_startup_and_readiness(tmp_path, mo
     assert readiness.status_code == 200
     assert readiness.json()["status"] == "ready"
     assert memory.status_code == 200
-    assert memory.json()["memory"]["content"] == "isolated-application-read"
+    assert memory.json()["memories"][0]["content"] == "isolated-application-read"
