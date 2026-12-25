@@ -1012,21 +1012,46 @@ def finish_task(
     final_status: str,
     result: dict[str, Any] | None = None,
     error_message: str | None = None,
+    retryable: bool = False,
+    max_attempts: int = 3,
 ) -> dict[str, Any] | None:
-    """Finish a task only while the caller owns its unexpired worker lease."""
+    """Finish a task under its lease; retry only explicitly transient failures."""
     if final_status not in ("completed", "failed"):
         raise ValueError("final_status must be completed or failed")
+    if max_attempts < 1:
+        raise ValueError("max_attempts must be at least 1")
     now_text = datetime.now(timezone.utc).isoformat()
     result_json = json.dumps(result) if result is not None else None
     with connect() as db:
+        current = _execute(
+            db,
+            """SELECT attempt_count, cancel_requested FROM tasks
+               WHERE task_id = ? AND status = 'worker_claimed'
+                 AND worker_id = ? AND lease_expires_at > ?""",
+            (task_id, worker_id, now_text),
+        ).fetchone()
+        if current is None:
+            return None
+        should_retry = bool(
+            final_status == "failed"
+            and retryable
+            and not current["cancel_requested"]
+            and int(current["attempt_count"]) < max_attempts
+        )
+        next_status = "queued_waiting_for_worker" if should_retry else final_status
         cursor = _execute(
             db,
             """UPDATE tasks
                SET status = ?, result_json = ?, error_message = ?,
-                   finished_at = ?, lease_expires_at = NULL
+                   finished_at = ?, lease_expires_at = NULL,
+                   worker_id = CASE WHEN ? THEN NULL ELSE worker_id END
                WHERE task_id = ? AND status = 'worker_claimed'
                  AND worker_id = ? AND lease_expires_at > ?""",
-            (final_status, result_json, error_message, now_text, task_id, worker_id, now_text),
+            (
+                next_status, result_json, error_message,
+                None if should_retry else now_text, should_retry,
+                task_id, worker_id, now_text,
+            ),
         )
         if cursor.rowcount == 0:
             return None
