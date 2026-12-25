@@ -29,6 +29,30 @@ def test_health_is_public(client):
     assert response.json()["status"] == "ok"
 
 
+def test_security_headers_are_present_on_public_and_error_responses(client):
+    for path in ("/health", "/internal/models"):
+        response = client.get(path)
+        assert response.headers["X-Content-Type-Options"] == "nosniff"
+        assert response.headers["X-Frame-Options"] == "DENY"
+        assert response.headers["Referrer-Policy"] == "no-referrer"
+        assert "frame-ancestors 'none'" in response.headers["Content-Security-Policy"]
+
+
+def test_sensitive_pages_and_internal_responses_are_not_cached(client):
+    admin = client.get("/admin")
+    internal = client.get("/internal/models", headers=auth())
+    assert admin.headers["Cache-Control"] == "no-store"
+    assert internal.headers["Cache-Control"] == "no-store"
+    assert internal.headers["Pragma"] == "no-cache"
+
+
+def test_hsts_is_only_set_for_https_requests(client):
+    http_response = client.get("/health")
+    https_response = client.get("/health", base_url="https://testserver")
+    assert "Strict-Transport-Security" not in http_response.headers
+    assert https_response.headers["Strict-Transport-Security"] == "max-age=31536000"
+
+
 def test_internal_endpoint_rejects_missing_token(client):
     response = client.get("/internal/models")
     assert response.status_code == 401
