@@ -790,6 +790,36 @@ def list_tasks(status: str | None = None, limit: int = 100) -> list[dict[str, An
 
 
 
+
+def task_operations_summary() -> dict[str, Any]:
+    """Return exact all-time task and worker-lease counters without exposing task payloads."""
+    now_text = datetime.now(timezone.utc).isoformat()
+    with connect() as db:
+        rows = _execute(
+            db,
+            """SELECT status, COUNT(*) AS count,
+                      SUM(CASE WHEN attempt_count > 1 THEN 1 ELSE 0 END) AS retried_count,
+                      SUM(CASE WHEN status = 'worker_claimed' THEN 1 ELSE 0 END) AS claimed_count,
+                      SUM(CASE WHEN status = 'worker_claimed'
+                                AND lease_expires_at IS NOT NULL
+                                AND lease_expires_at <= ? THEN 1 ELSE 0 END) AS expired_count,
+                      SUM(CASE WHEN status = 'failed' THEN 1 ELSE 0 END) AS failed_count
+               FROM tasks GROUP BY status""",
+            (now_text,),
+        ).fetchall()
+
+    status_counts = {row["status"]: int(row["count"]) for row in rows}
+    return {
+        "total": sum(status_counts.values()),
+        "by_status": status_counts,
+        "retried_tasks": sum(int(row["retried_count"] or 0) for row in rows),
+        "active_worker_leases": sum(int(row["claimed_count"] or 0) for row in rows),
+        "expired_worker_leases": sum(int(row["expired_count"] or 0) for row in rows),
+        "failed_tasks": status_counts.get("failed", 0),
+        "generated_at": now_text,
+        "scope": "all_tasks",
+    }
+
 def list_tasks_for_plan(plan_id: str) -> list[dict[str, Any]]:
     """Fetch every task belonging to a plan without the general list limit."""
     marker = f"%orchestrator_plan_id={plan_id}%"
