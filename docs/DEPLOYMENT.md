@@ -104,6 +104,5 @@ Review the proposed deletions, then pass `--apply` only when the directory conta
 A successful container build does not mean CEZEL has been deployed. This
 repository does not include a hosting account, domain, production database,
 provider credentials, or a configured model. AI-1, AI-2, and AI-3 remain
-workflow roles until inference backends are explicitly configured. Do not
-scale API replicas until migration locking and deployment coordination are
-addressed.
+workflow roles until inference backends are explicitly configured. Scale API replicas only after validating shared dependencies, deployment
+coordination, and operational monitoring.
