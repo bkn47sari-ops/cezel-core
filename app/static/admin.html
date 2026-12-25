@@ -83,12 +83,13 @@
   }
   async function refresh() {
     setMessage("");
-    const [models, proposals, migrations, integrity, tasks, messages, ...coreResults] = await Promise.all([
+    const [models, proposals, migrations, integrity, tasks, taskOps, messages, ...coreResults] = await Promise.all([
       api("/internal/models"),
       api("/internal/evolution/proposals"),
       api("/internal/database/migrations"),
       api("/internal/database/integrity"),
       api("/internal/tasks?limit=30"),
+      api("/internal/operations/tasks"),
       api("/internal/operations/messages?limit=100"),
       api("/internal/memory/AI-1"),
       api("/internal/memory/AI-2"),
@@ -143,8 +144,12 @@
       ["Başarısız", "failed"],
       ["İptal", "cancelled"]
     ];
+    const totalCard = document.createElement("div"); totalCard.className = "core";
+    addText(totalCard,"div","Toplam görev · tüm kayıtlar").className = "muted";
+    addText(totalCard,"strong",String(taskOps.total));
+    $("task-summary").appendChild(totalCard);
     taskStatuses.forEach(([label,status]) => {
-      const count = tasks.tasks.filter(task => task.status === status).length;
+      const count = Number(taskOps.by_status?.[status] || 0);
       const card = document.createElement("div"); card.className = "core";
       addText(card,"div",label).className = "muted";
       addText(card,"strong",String(count));
@@ -157,13 +162,11 @@
     const activeLeases = tasks.tasks.filter(task => task.status === "worker_claimed");
     const expiredLeases = activeLeases.filter(task => task.lease_expires_at &&
       !Number.isNaN(Date.parse(task.lease_expires_at)) && Date.parse(task.lease_expires_at) <= now);
-    const retriedTasks = tasks.tasks.filter(task => Number(task.attempt_count || 0) > 1);
-    const failedTasks = tasks.tasks.filter(task => task.status === "failed");
     [
-      ["Aktif worker kilidi", activeLeases.length],
-      ["Süresi dolmuş kilit", expiredLeases.length],
-      ["Birden fazla denenen görev", retriedTasks.length],
-      ["Başarısız görev", failedTasks.length]
+      ["Worker'da görünen görev", taskOps.active_worker_leases],
+      ["Süresi dolmuş kilit", taskOps.expired_worker_leases],
+      ["Birden fazla denenen görev", taskOps.retried_tasks],
+      ["Başarısız görev · tüm kayıtlar", taskOps.failed_tasks]
     ].forEach(([label,value]) => {
       const card=document.createElement("div"); card.className="core";
       addText(card,"div",label).className="muted";
@@ -175,7 +178,7 @@
       Number(task.attempt_count || 0) > 1
     );
     if (!monitoredTasks.length) {
-      addText($("worker-alerts"),"div","Son 30 görev içinde yeniden deneme, hata veya aktif worker kilidi yok.").className="empty";
+      addText($("worker-alerts"),"div","Son 30 görev içinde yeniden deneme, hata veya aktif worker kilidi yok. Genel sayaçlar tüm kayıtları kapsar.").className="empty";
     }
     monitoredTasks.forEach(task => {
       const item=document.createElement("div"); item.className="item";
