@@ -244,11 +244,18 @@ def test_chat_uses_explicitly_configured_backend(client, monkeypatch):
         json={"core": "AI-2", "message": "Build a test"},
     )
     assert response.status_code == 200
-    assert response.json() == {
-        "core": "AI-2",
-        "response": "AI-2:Build a test",
-        "metadata": {"engine": "test-double"},
-    }
+    body = response.json()
+    assert body["core"] == "AI-2"
+    assert body["response"] == "AI-2:Build a test"
+    assert body["metadata"] == {"engine": "test-double"}
+    assert isinstance(body["request_id"], str)
+    assert len(body["request_id"]) == 36
+
+    events = client.get("/internal/audit", headers=auth()).json()["events"]
+    assert events[0]["event_type"] == "inference.completed"
+    assert events[0]["resource_key"] == body["request_id"]
+    assert events[0]["core"] == "AI-2"
+    assert "Build a test" not in str(events)
 
 
 def test_chat_rejects_invalid_backend_output(client, monkeypatch):
@@ -2947,3 +2954,17 @@ def test_models_reports_inference_readiness_for_each_core(client, monkeypatch):
     assert body["inference_by_core"]["AI-2"]["source"] == "core_specific"
     assert body["inference_by_core"]["AI-3"]["ready"] is False
     assert body["inference_ready"] is True
+
+
+def test_inference_unavailable_is_audited_without_message_content(client):
+    response = client.post(
+        "/internal/chat",
+        headers=auth(),
+        json={"core": "AI-3", "message": "private prompt must not enter audit"},
+    )
+    assert response.status_code == 503
+    events = client.get("/internal/audit", headers=auth()).json()["events"]
+    assert events[0]["event_type"] == "inference.unavailable"
+    assert events[0]["core"] == "AI-3"
+    assert events[0]["resource_key"]
+    assert "private prompt" not in str(events)
