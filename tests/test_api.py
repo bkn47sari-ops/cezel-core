@@ -3264,7 +3264,7 @@ def test_database_migration_status_is_admin_only_and_reports_health(client):
     body = response.json()
     assert body["healthy"] is True
     assert body["history_available"] is True
-    assert body["current_version"] == 21
+    assert body["current_version"] == 22
     assert body["missing_versions"] == []
     assert body["unexpected_versions"] == []
 
@@ -3307,3 +3307,35 @@ def test_admin_message_log_requires_auth_and_bounds_limit(client):
     assert client.get("/internal/operations/messages").status_code == 401
     response = client.get("/internal/operations/messages?limit=201", headers=auth())
     assert response.status_code == 422
+
+
+def test_task_attempt_history_records_worker_failure_and_requires_admin_auth(client):
+    task_id = _create_analysis_task(client)
+    assert client.post(f"/internal/tasks/{task_id}/queue", headers=auth()).status_code == 200
+
+    claimed = client.post(
+        "/internal/worker/claim",
+        headers=worker_auth(),
+        json={"worker_id": "worker-history"},
+    )
+    assert claimed.status_code == 200
+    failed = client.post(
+        f"/internal/worker/{task_id}/fail",
+        headers=worker_auth(),
+        json={"worker_id": "worker-history", "error_message": "temporary test failure"},
+    )
+    assert failed.status_code == 200
+
+    url = f"/internal/operations/tasks/{task_id}/attempts"
+    assert client.get(url).status_code == 401
+    response = client.get(url, headers=auth())
+    assert response.status_code == 200
+    body = response.json()
+    assert body["count"] == 1
+    attempt = body["attempts"][0]
+    assert attempt["attempt_number"] == 1
+    assert attempt["worker_id"] == "worker-history"
+    assert attempt["outcome"] == "failed"
+    assert attempt["error_message"] == "temporary test failure"
+    assert attempt["started_at"]
+    assert attempt["finished_at"]
