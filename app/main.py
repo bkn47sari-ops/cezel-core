@@ -347,6 +347,11 @@ def database_migration_status() -> dict[str, object]:
     return storage.migration_status()
 
 
+@app.get("/internal/database/integrity", dependencies=[Depends(require_token)])
+def database_integrity() -> dict[str, object]:
+    return storage.database_integrity_check()
+
+
 @app.get("/internal/models", dependencies=[Depends(require_token)])
 def models() -> dict[str, object]:
     return {
