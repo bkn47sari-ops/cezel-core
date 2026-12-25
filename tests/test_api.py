@@ -3492,3 +3492,35 @@ def test_core_message_id_cannot_be_reused_with_different_content(client):
         },
     )
     assert conflict.status_code == 409
+
+
+def test_expired_worker_lease_stops_after_maximum_attempts(client):
+    task_id = "lease-limit-" + uuid.uuid4().hex
+    storage.create_task(
+        task_id, "analysis", "AI-1", "Stop endlessly expired worker leases", [],
+        status="queued_waiting_for_worker",
+    )
+
+    for attempt in range(1, 4):
+        claimed = storage.claim_next_task(f"lease-worker-{attempt}")
+        assert claimed is not None and claimed["task_id"] == task_id
+        assert claimed["attempt_count"] == attempt
+        with storage.connect() as db:
+            storage._execute(
+                db,
+                "UPDATE tasks SET lease_expires_at = ? WHERE task_id = ?",
+                ("2000-01-01T00:00:00+00:00", task_id),
+            )
+
+    assert storage.claim_next_task("lease-worker-final") is None
+    task = storage.get_task(task_id)
+    assert task is not None
+    assert task["status"] == "failed"
+    assert task["finished_at"] is not None
+    assert task["lease_expires_at"] is None
+    assert task["error_message"] == "Worker lease expired after maximum attempts"
+
+    attempts = storage.list_task_attempts(task_id)
+    assert len(attempts) == 3
+    assert all(item["outcome"] == "lease_expired" for item in attempts)
+    assert all(item["finished_at"] is not None for item in attempts)
