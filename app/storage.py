@@ -360,6 +360,51 @@ def migration_status() -> dict[str, Any]:
     }
 
 
+
+def database_integrity_check() -> dict[str, Any]:
+    """Run read-only engine integrity checks without returning database contents."""
+    try:
+        with connect() as db:
+            if _uses_postgres():
+                rows = _execute(
+                    db,
+                    """SELECT COUNT(*) AS count FROM pg_constraint
+                       WHERE contype = 'f' AND NOT convalidated""",
+                ).fetchone()
+                unvalidated_foreign_keys = int(rows["count"])
+                return {
+                    "healthy": unvalidated_foreign_keys == 0,
+                    "engine": "postgresql",
+                    "unvalidated_foreign_key_constraints": unvalidated_foreign_keys,
+                    "checks": ["connection", "foreign_key_constraints_validated"],
+                }
+
+            quick_check = [row[0] for row in db.execute("PRAGMA quick_check").fetchall()]
+            foreign_key_violations = [
+                {
+                    "table": row[0],
+                    "rowid": row[1],
+                    "parent": row[2],
+                    "fkid": row[3],
+                }
+                for row in db.execute("PRAGMA foreign_key_check").fetchall()
+            ]
+        return {
+            "healthy": quick_check == ["ok"] and not foreign_key_violations,
+            "engine": "sqlite",
+            "quick_check": quick_check,
+            "foreign_key_violations": foreign_key_violations,
+            "checks": ["quick_check", "foreign_key_check"],
+        }
+    except Exception:
+        return {
+            "healthy": False,
+            "engine": "postgresql" if _uses_postgres() else "sqlite",
+            "checks": [],
+            "error": "integrity_check_unavailable",
+        }
+
+
 def list_memories(core: str) -> list[dict[str, Any]]:
     with connect() as db:
         rows = _execute(
