@@ -2968,3 +2968,36 @@ def test_inference_unavailable_is_audited_without_message_content(client):
     assert events[0]["core"] == "AI-3"
     assert events[0]["resource_key"]
     assert "private prompt" not in str(events)
+
+
+def test_core_token_can_only_invoke_its_own_inference_backend(client, monkeypatch):
+    import sys
+    import types
+
+    module = types.ModuleType("test_cezel_core_token_backend")
+    module.generate = lambda core, message: {
+        "response": f"{core}:{message}", "metadata": {}
+    }
+    monkeypatch.setitem(sys.modules, "test_cezel_core_token_backend", module)
+    monkeypatch.setenv("CEZEL_INFERENCE_BACKEND", "test_cezel_core_token_backend:generate")
+    monkeypatch.setenv("CEZEL_AI_1_TOKEN", "ai-one-secret")
+    monkeypatch.setenv("CEZEL_AI_2_TOKEN", "ai-two-secret")
+
+    ai1 = {"Authorization": "Bearer ai-one-secret"}
+    own = client.post(
+        "/internal/chat", headers=ai1,
+        json={"core": "AI-1", "message": "private task"},
+    )
+    cross_core = client.post(
+        "/internal/chat", headers=ai1,
+        json={"core": "AI-2", "message": "must be blocked"},
+    )
+    assert own.status_code == 200
+    assert own.json()["response"] == "AI-1:private task"
+    assert cross_core.status_code == 401
+
+    events = client.get("/internal/audit", headers=auth()).json()["events"]
+    assert events[0]["event_type"] == "inference.completed"
+    assert events[0]["actor_scope"] == "AI-1"
+    assert events[0]["core"] == "AI-1"
+    assert "private task" not in str(events)
