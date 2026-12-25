@@ -81,6 +81,72 @@ def test_worker_rejects_non_object_executor_result():
     ]
 
 
+def test_worker_marks_network_timeouts_as_retryable():
+    payloads = []
+
+    def handler(request):
+        payloads.append((request.url.path, json.loads(request.content or b"{}")))
+        if request.url.path.endswith("/fail"):
+            return httpx.Response(200, json={"task": {"status": "queued_waiting_for_worker"}})
+        return httpx.Response(200, json={})
+
+    client = httpx.Client(
+        base_url="https://cezel.invalid",
+        transport=httpx.MockTransport(handler),
+    )
+
+    def executor(task, cancel_event):
+        raise httpx.ReadTimeout("temporary upstream timeout")
+
+    worker = Worker(
+        "https://cezel.invalid",
+        "timeout-worker",
+        "test-token",
+        executor,
+        heartbeat_seconds=60,
+        client=client,
+    )
+    try:
+        worker.process({"task_id": "task-timeout"})
+    finally:
+        worker.close()
+        client.close()
+
+    failure = next(body for path, body in payloads if path.endswith("/fail"))
+    assert failure["retryable"] is True
+
+
+def test_worker_marks_programming_errors_as_not_retryable():
+    payloads = []
+
+    def handler(request):
+        payloads.append((request.url.path, json.loads(request.content or b"{}")))
+        if request.url.path.endswith("/fail"):
+            return httpx.Response(200, json={"task": {"status": "failed"}})
+        return httpx.Response(200, json={})
+
+    client = httpx.Client(
+        base_url="https://cezel.invalid",
+        transport=httpx.MockTransport(handler),
+    )
+    worker = Worker(
+        "https://cezel.invalid",
+        "bug-worker",
+        "test-token",
+        lambda task, cancel_event: (_ for _ in ()).throw(TypeError("invalid output")),
+        heartbeat_seconds=60,
+        client=client,
+    )
+    try:
+        worker.process({"task_id": "task-bug"})
+    finally:
+        worker.close()
+        client.close()
+
+    failure = next(body for path, body in payloads if path.endswith("/fail"))
+    assert failure["retryable"] is False
+
+
 def test_worker_acknowledges_cancellation_from_heartbeat():
     import threading
 
