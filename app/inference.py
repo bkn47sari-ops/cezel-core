@@ -18,8 +18,9 @@ class InferenceConfigurationError(RuntimeError):
     pass
 
 
-def load_backend() -> Backend:
-    spec = os.getenv("CEZEL_INFERENCE_BACKEND", "").strip()
+def load_backend(core: str | None = None) -> Backend:
+    core_spec = os.getenv(f"CEZEL_{core.replace('-', '_')}_INFERENCE_BACKEND", "").strip() if core else ""
+    spec = core_spec or os.getenv("CEZEL_INFERENCE_BACKEND", "").strip()
     if not spec:
         raise InferenceConfigurationError("No inference model is configured")
     if ":" not in spec:
@@ -37,18 +38,20 @@ def load_backend() -> Backend:
     return backend
 
 
-def backend_status() -> dict[str, object]:
-    if not os.getenv("CEZEL_INFERENCE_BACKEND", "").strip():
-        return {"configured": False, "ready": False, "status": "not_configured"}
+def backend_status(core: str | None = None) -> dict[str, object]:
+    core_spec = os.getenv(f"CEZEL_{core.replace('-', '_')}_INFERENCE_BACKEND", "").strip() if core else ""
+    global_spec = os.getenv("CEZEL_INFERENCE_BACKEND", "").strip()
+    if not core_spec and not global_spec:
+        return {"configured": False, "ready": False, "status": "not_configured", "scope": core or "global"}
     try:
-        load_backend()
+        load_backend(core)
     except InferenceConfigurationError:
         return {"configured": True, "ready": False, "status": "invalid_configuration"}
-    return {"configured": True, "ready": True, "status": "backend_loaded"}
+    return {"configured": True, "ready": True, "status": "backend_loaded", "scope": core or "global", "source": "core_specific" if core_spec else "global_fallback"}
 
 
 def generate(core: str, message: str) -> dict[str, Any]:
-    backend = load_backend()
+    backend = load_backend(core)
     result = backend(core, message)
     if not isinstance(result, dict):
         raise TypeError("Inference backend must return an object")
