@@ -1,6 +1,7 @@
 """Read-only integrity verification for a SQLite database or backup."""
 
 import argparse
+from contextlib import closing
 import json
 import sqlite3
 import sys
@@ -13,7 +14,7 @@ def verify_database(path: Path) -> dict:
         raise FileNotFoundError(f"SQLite file does not exist: {path}")
 
     uri = path.as_uri() + "?mode=ro"
-    with sqlite3.connect(uri, uri=True) as db:
+    with closing(sqlite3.connect(uri, uri=True)) as db:
         integrity_rows = [row[0] for row in db.execute("PRAGMA integrity_check")]
         foreign_key_violations = [
             {
