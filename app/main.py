@@ -342,6 +342,11 @@ def readiness() -> dict[str, str]:
     return {"status": "ready", "database": "available"}
 
 
+@app.get("/internal/database/migrations", dependencies=[Depends(require_token)])
+def database_migration_status() -> dict[str, object]:
+    return storage.migration_status()
+
+
 @app.get("/internal/models", dependencies=[Depends(require_token)])
 def models() -> dict[str, object]:
     return {
