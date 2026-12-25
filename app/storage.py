@@ -542,6 +542,7 @@ def list_all_core_messages(limit: int = 100) -> list[dict[str, Any]]:
 
 
 def acknowledge_core_message(message_id: str, recipient_core: str) -> dict[str, Any] | None:
+    """Acknowledge a message safely; repeated acknowledgements are idempotent."""
     with connect() as db:
         cursor = _execute(
             db,
@@ -551,7 +552,14 @@ def acknowledge_core_message(message_id: str, recipient_core: str) -> dict[str, 
             (message_id, recipient_core),
         )
         if cursor.rowcount == 0:
-            return None
+            row = _execute(
+                db,
+                """SELECT message_id FROM core_messages
+                   WHERE message_id = ? AND recipient_core = ? AND status = 'acknowledged'""",
+                (message_id, recipient_core),
+            ).fetchone()
+            if row is None:
+                return None
     return get_core_message(message_id)
 
 
