@@ -1,4 +1,5 @@
 from app import storage
+import pytest
 
 
 def test_migrations_are_recorded_and_idempotent(tmp_path, monkeypatch):
@@ -271,3 +272,20 @@ def test_database_integrity_check_reports_sqlite_health_and_foreign_key_damage(t
     assert damaged["healthy"] is False
     assert len(damaged["foreign_key_violations"]) == 2
     assert all(item["table"] == "knowledge_edges" for item in damaged["foreign_key_violations"])
+
+
+def test_sqlite_connections_enforce_foreign_keys(tmp_path, monkeypatch):
+    import sqlite3
+
+    monkeypatch.setattr(storage, "DATABASE_URL", "")
+    monkeypatch.setattr(storage, "DB_PATH", str(tmp_path / "foreign-keys.db"))
+    storage.initialize()
+
+    with storage.connect() as db:
+        assert db.execute("PRAGMA foreign_keys").fetchone()[0] == 1
+        with pytest.raises(sqlite3.IntegrityError):
+            db.execute(
+                """INSERT INTO knowledge_edges
+                   (edge_id, source_node_id, target_node_id, relation_type, metadata_json)
+                   VALUES ('orphan-edge', 'missing-source', 'missing-target', 'references', '{}')"""
+            )
