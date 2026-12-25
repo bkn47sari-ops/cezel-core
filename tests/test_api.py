@@ -88,6 +88,10 @@ def test_security_headers_are_present_on_public_and_error_responses(client):
     for path in ("/health", "/internal/models"):
         response = client.get(path)
         assert response.headers["X-Content-Type-Options"] == "nosniff"
+        assert response.headers["Cross-Origin-Opener-Policy"] == "same-origin"
+        assert response.headers["Cross-Origin-Resource-Policy"] == "same-origin"
+        assert response.headers["X-Permitted-Cross-Domain-Policies"] == "none"
+        assert response.headers["X-DNS-Prefetch-Control"] == "off"
         assert response.headers["X-Frame-Options"] == "DENY"
         assert response.headers["Referrer-Policy"] == "no-referrer"
         assert "frame-ancestors 'none'" in response.headers["Content-Security-Policy"]
