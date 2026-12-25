@@ -179,6 +179,8 @@
       ["Toplam deneme", attemptStats.total ?? 0],
       ["Başarılı deneme", attemptStats.completed ?? 0],
       ["Başarısız deneme", attemptStats.failed ?? 0],
+      ["İptal edilen deneme", attemptStats.cancelled ?? 0],
+      ["Süresi dolan deneme", attemptStats.lease_expired ?? 0],
       ["Devam eden deneme", attemptStats.in_progress ?? 0],
       ["Başarı oranı", attemptStats.success_rate_percent == null ? "—" : attemptStats.success_rate_percent + "%"],
       ["Ortalama çalışma", attemptStats.average_duration_seconds == null ? "—" : attemptStats.average_duration_seconds + " sn"]
@@ -200,6 +202,7 @@
         const item=document.createElement("div"); item.className="core";
         addText(item,"b",name);
         addText(item,"div","Deneme: "+stats.attempts+" · Başarılı: "+stats.completed+" · Başarısız: "+stats.failed);
+        addText(item,"small","İptal: "+(stats.cancelled || 0)+" · Kilit süresi dolan: "+(stats.lease_expired || 0)+" · Devam eden: "+stats.in_progress);
         addText(item,"small","Başarı oranı: "+(stats.success_rate_percent == null ? "—" : stats.success_rate_percent+"%"));
         target.appendChild(item);
       });
