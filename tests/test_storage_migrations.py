@@ -80,3 +80,46 @@ def test_knowledge_graph_storage_is_idempotent_and_traversable(tmp_path, monkeyp
     assert storage.create_knowledge_edge("edge2","n1","n2","references",{}) is None
     assert storage.get_knowledge_neighborhood("n1")["outgoing"][0]["node"]["node_id"]=="n2"
     assert storage.get_knowledge_neighborhood("missing") is None
+
+def test_concurrent_processes_initialize_schema_once(tmp_path, monkeypatch):
+    import os
+    import subprocess
+    import sys
+
+    database_path = tmp_path / "concurrent-migrations.db"
+    env = os.environ.copy()
+    env["CEZEL_DATABASE_URL"] = ""
+    env["CEZEL_DB_PATH"] = str(database_path)
+    command = [
+        sys.executable,
+        "-c",
+        "from app.storage import initialize; initialize()",
+    ]
+
+    processes = [
+        subprocess.Popen(command, env=env, cwd=os.getcwd())
+        for _ in range(4)
+    ]
+    return_codes = [process.wait(timeout=30) for process in processes]
+    assert return_codes == [0, 0, 0, 0]
+
+    monkeypatch.setattr(storage, "DATABASE_URL", "")
+    monkeypatch.setattr(storage, "DB_PATH", str(database_path))
+    with storage.connect() as db:
+        versions = [
+            row["version"]
+            for row in storage._execute(
+                db, "SELECT version FROM schema_migrations ORDER BY version"
+            ).fetchall()
+        ]
+        tables = {
+            row["name"]
+            for row in db.execute(
+                "SELECT name FROM sqlite_master WHERE type = 'table'"
+            ).fetchall()
+        }
+
+    assert versions == list(range(1, 22))
+    assert "evaluation_runs" in tables
+    assert "knowledge_review_syntheses" in tables
+
