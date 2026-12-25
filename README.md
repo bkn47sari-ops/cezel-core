@@ -293,3 +293,26 @@ python tools/verify_knowledge_integrity_report.py integrity-report.json --expect
 ```
 
 The verifier checks each result fingerprint, UUIDv5 snapshot identity, previous-chain link, chain hash, chain root, report fingerprint, and optional externally saved checkpoint. It exits with code 0 for a valid report, 1 for failed verification, and 2 when the report file cannot be read or parsed. A valid hash report does not prove factual accuracy, source credibility, or who created the report. The report is not digitally signed; preserve the chain root independently to detect replacement of the complete report.
+
+
+## OpenAI-Compatible Inference Backend v1
+
+CEZEL can use an externally hosted OpenAI-compatible chat-completions service through
+`app.openai_compatible_backend:generate`. Configure the existing inference backend
+loader with `CEZEL_AI_1_INFERENCE_BACKEND=app.openai_compatible_backend:generate`
+(and corresponding AI-2 / AI-3 variables when desired).
+
+Required environment variables:
+- `CEZEL_OPENAI_COMPATIBLE_API_KEY`
+- `CEZEL_OPENAI_COMPATIBLE_MODEL`
+
+Optional environment variables:
+- `CEZEL_OPENAI_COMPATIBLE_BASE_URL` (defaults to `https://api.openai.com/v1`)
+- `CEZEL_OPENAI_COMPATIBLE_TIMEOUT_SECONDS` (defaults to 30; allowed range 1-120)
+
+The adapter sends the core role and user message to the provider's
+`/chat/completions` endpoint over HTTPS and extracts the first returned message.
+API keys must be supplied through deployment secrets or environment variables,
+never committed to the repository. The adapter does not bundle a model, create
+a CEZEL-owned model, or train weights. Provider compatibility and availability
+remain external dependencies.
