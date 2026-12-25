@@ -352,7 +352,14 @@ def models() -> dict[str, object]:
         ],
         "provider": "self_hosted_or_custom",
         "inference": inference.backend_status(),
-        "inference_ready": inference.backend_status()["ready"],
+        "inference_by_core": {
+            core: inference.backend_status(core)
+            for core in ("AI-1", "AI-2", "AI-3")
+        },
+        "inference_ready": any(
+            inference.backend_status(core)["ready"]
+            for core in ("AI-1", "AI-2", "AI-3")
+        ),
     }
 
 
