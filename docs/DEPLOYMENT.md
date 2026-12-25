@@ -37,6 +37,16 @@ environment variable is honored.
 - Terminate public HTTPS at a trusted platform ingress or reverse proxy.
   Do not expose an unencrypted production API to the public internet.
 
+## SQLite backup
+
+For a local or deliberately SQLite-backed deployment, run:
+
+```bash
+python -m tools.backup_sqlite --output backups/cezel-backup.sqlite3
+```
+
+The source path follows `CEZEL_DB_PATH` (default `cezel.db`). The utility uses SQLite's online backup API, validates the resulting database, and writes the backup with owner-only file permissions. Store backup files outside the application container and encrypt them at rest. To perform a restore drill, stop the application, copy the backup to a separate test database path, set `CEZEL_DB_PATH` to that path, start the application, and verify `/ready` plus representative authenticated reads. Never test restoration over the only production database. This utility does not back up PostgreSQL; use the managed database provider's automated backups and point-in-time recovery, then test restoration in a separate database.
+
 ## Release procedure
 
 1. Build the image from a reviewed commit on `main`.
