@@ -49,6 +49,7 @@
       <div><h1>Kontrol merkezi</h1><div class="muted" id="updated">Henüz güncellenmedi</div></div>
       <div class="row"><button class="secondary" id="refresh">Yenile</button><button class="secondary" id="logout">Çıkış</button></div>
     </div>
+    <section class="panel"><h2>Sistem sağlığı</h2><div class="grid" id="system-health"></div></section>
     <section class="panel"><h2>Çekirdek durumları</h2><div class="grid" id="cores"></div></section>
     <section class="panel"><h2>Gelişim önerileri</h2><div class="list" id="proposals"></div></section>
     <section class="panel"><h2>Çekirdek hafızaları</h2><div class="grid" id="memories"></div></section>
@@ -81,9 +82,11 @@
   }
   async function refresh() {
     setMessage("");
-    const [models, proposals, ...coreResults] = await Promise.all([
+    const [models, proposals, migrations, integrity, ...coreResults] = await Promise.all([
       api("/internal/models"),
       api("/internal/evolution/proposals"),
+      api("/internal/database/migrations"),
+      api("/internal/database/integrity"),
       api("/internal/memory/AI-1"),
       api("/internal/memory/AI-2"),
       api("/internal/memory/AI-3"),
@@ -93,6 +96,19 @@
     ]);
     const memoryResults = coreResults.slice(0, 3);
     const evaluationResults = coreResults.slice(3);
+    $("system-health").replaceChildren();
+    const healthItems = [
+      ["Veritabanı bütünlüğü", integrity.healthy ? "Sağlıklı" : "Kontrol gerekli"],
+      ["Veritabanı motoru", integrity.engine || "Bilinmiyor"],
+      ["Şema geçişleri", migrations.healthy ? "Tamam" : "Eksik veya tutarsız"],
+      ["Şema sürümü", String(migrations.current_version ?? "Bilinmiyor")]
+    ];
+    healthItems.forEach(([label,value]) => {
+      const card=document.createElement("div"); card.className="core";
+      addText(card,"div",label).className="muted";
+      addText(card,"strong",value);
+      $("system-health").appendChild(card);
+    });
     $("cores").replaceChildren();
     models.cores.forEach(core => {
       const card = document.createElement("div");
