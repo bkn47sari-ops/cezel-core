@@ -29,6 +29,45 @@ def test_api_documentation_is_disabled_by_default(client):
         assert response.status_code == 404
 
 
+
+
+def test_task_operations_summary_requires_admin_and_counts_all_tasks(client):
+    denied = client.get("/internal/operations/tasks")
+    assert denied.status_code == 401
+
+    first = client.post(
+        "/internal/tasks/plan",
+        headers=auth(),
+        json={"task_type": "analysis", "objective": "Summary queued task", "constraints": []},
+    )
+    second = client.post(
+        "/internal/tasks/plan",
+        headers=auth(),
+        json={"task_type": "software", "objective": "Summary planned task", "constraints": []},
+    )
+    assert first.status_code == 200
+    assert second.status_code == 200
+
+    queued = client.post(f"/internal/tasks/{first.json()['task_id']}/queue", headers=auth())
+    assert queued.status_code == 200
+    claimed = client.post(
+        "/internal/worker/claim",
+        headers={"Authorization": "Bearer test-worker-secret"},
+        json={"worker_id": "summary-worker"},
+    )
+    assert claimed.status_code == 200
+
+    response = client.get("/internal/operations/tasks", headers=auth())
+    assert response.status_code == 200
+    body = response.json()
+    assert body["scope"] == "all_tasks"
+    assert body["total"] == 2
+    assert body["by_status"]["worker_claimed"] == 1
+    assert body["by_status"]["planned_not_dispatched"] == 1
+    assert body["active_worker_leases"] == 1
+    assert body["expired_worker_leases"] == 0
+    assert body["failed_tasks"] == 0
+
 def test_health_is_public(client):
     response = client.get("/health")
     assert response.status_code == 200
