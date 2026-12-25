@@ -3215,3 +3215,18 @@ def test_adaptive_improvement_is_saved_in_evaluation_history(client):
         and item["evaluation_type"] == "adaptive_improvement"
         for item in history.json()["evaluations"]
     )
+
+def test_database_migration_status_is_admin_only_and_reports_health(client):
+    denied = client.get("/internal/database/migrations")
+    assert denied.status_code == 401
+
+    response = client.get("/internal/database/migrations", headers=auth())
+    assert response.status_code == 200
+    body = response.json()
+    assert body["healthy"] is True
+    assert body["history_available"] is True
+    assert body["current_version"] == 21
+    assert body["missing_versions"] == []
+    assert body["unexpected_versions"] == []
+
+
