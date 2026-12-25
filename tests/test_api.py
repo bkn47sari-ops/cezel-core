@@ -2901,3 +2901,49 @@ def test_knowledge_review_integrity_report_exports_verifiable_snapshot(client):
     assert len(report["report_fingerprint"]) == 64
     assert client.get(url, headers=auth(), params={"expected_root": report["chain_root"]}).json()["checkpoint_matches"] is True
     assert client.get(url, headers=auth(), params={"limit": 101}).status_code == 422
+
+
+def test_core_specific_inference_backend_overrides_global_backend(client, monkeypatch):
+    import sys
+    import types
+
+    global_module = types.ModuleType("test_cezel_global_backend")
+    global_module.generate = lambda core, message: {
+        "response": f"global:{core}:{message}", "metadata": {"route": "global"}
+    }
+    core_module = types.ModuleType("test_cezel_ai1_backend")
+    core_module.generate = lambda core, message: {
+        "response": f"dedicated:{core}:{message}", "metadata": {"route": "dedicated"}
+    }
+    monkeypatch.setitem(sys.modules, "test_cezel_global_backend", global_module)
+    monkeypatch.setitem(sys.modules, "test_cezel_ai1_backend", core_module)
+    monkeypatch.setenv("CEZEL_INFERENCE_BACKEND", "test_cezel_global_backend:generate")
+    monkeypatch.setenv("CEZEL_AI_1_INFERENCE_BACKEND", "test_cezel_ai1_backend:generate")
+
+    ai1 = client.post("/internal/chat", headers=auth(), json={"core": "AI-1", "message": "hello"})
+    ai2 = client.post("/internal/chat", headers=auth(), json={"core": "AI-2", "message": "hello"})
+    assert ai1.status_code == 200
+    assert ai1.json()["response"] == "dedicated:AI-1:hello"
+    assert ai1.json()["metadata"]["route"] == "dedicated"
+    assert ai2.status_code == 200
+    assert ai2.json()["response"] == "global:AI-2:hello"
+    assert ai2.json()["metadata"]["route"] == "global"
+
+
+def test_models_reports_inference_readiness_for_each_core(client, monkeypatch):
+    import sys
+    import types
+
+    module = types.ModuleType("test_cezel_ai2_only_backend")
+    module.generate = lambda core, message: {"response": "ok"}
+    monkeypatch.setitem(sys.modules, "test_cezel_ai2_only_backend", module)
+    monkeypatch.setenv("CEZEL_AI_2_INFERENCE_BACKEND", "test_cezel_ai2_only_backend:generate")
+
+    response = client.get("/internal/models", headers=auth())
+    assert response.status_code == 200
+    body = response.json()
+    assert body["inference_by_core"]["AI-1"]["ready"] is False
+    assert body["inference_by_core"]["AI-2"]["ready"] is True
+    assert body["inference_by_core"]["AI-2"]["source"] == "core_specific"
+    assert body["inference_by_core"]["AI-3"]["ready"] is False
+    assert body["inference_ready"] is True
