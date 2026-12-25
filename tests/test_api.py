@@ -940,10 +940,13 @@ def test_sequential_orchestrator_blocks_queue_until_parent_completes(client):
         json={"worker_id": "dependency-worker", "result": {"approved": True}},
     )
     assert completed.status_code == 200
+    assert completed.json()["auto_queued_task_ids"] == [second["task_id"]]
 
-    queued = client.post(f"/internal/tasks/{second['task_id']}/queue", headers=auth())
-    assert queued.status_code == 200
-    assert queued.json()["task"]["status"] == "queued_waiting_for_worker"
+    second_state = client.get(
+        f"/internal/tasks/{second['task_id']}", headers=auth()
+    )
+    assert second_state.status_code == 200
+    assert second_state.json()["task"]["status"] == "queued_waiting_for_worker"
 
     still_blocked = client.post(f"/internal/tasks/{third['task_id']}/queue", headers=auth())
     assert still_blocked.status_code == 409
