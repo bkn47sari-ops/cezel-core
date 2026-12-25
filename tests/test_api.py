@@ -29,6 +29,27 @@ def test_health_is_public(client):
     assert response.json()["status"] == "ok"
 
 
+def test_request_body_limit_rejects_oversized_content_length(client):
+    response = client.post(
+        "/internal/tasks/plan",
+        headers={**auth(), "Content-Length": str(2 * 1024 * 1024 + 1)},
+        content=b"{}",
+    )
+    assert response.status_code == 413
+    assert response.json()["detail"] == "Request body exceeds the 2 MiB limit"
+    assert response.headers["X-Content-Type-Options"] == "nosniff"
+
+
+def test_request_body_limit_rejects_invalid_content_length(client):
+    response = client.post(
+        "/internal/tasks/plan",
+        headers={**auth(), "Content-Length": "not-a-number"},
+        content=b"{}",
+    )
+    assert response.status_code == 400
+    assert response.json()["detail"] == "Invalid Content-Length header"
+
+
 def test_security_headers_are_present_on_public_and_error_responses(client):
     for path in ("/health", "/internal/models"):
         response = client.get(path)

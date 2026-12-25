@@ -7,6 +7,7 @@ CEZEL AI Evolution: the private-first API foundation for the CEZEL AI ecosystem.
 - FastAPI service with public `/health` liveness and `/ready` database-readiness endpoints.
 - Browser-based administration dashboard at `/admin`; the page shell is public, but all data requests require the administrator bearer token.
 - Bearer-token protected internal endpoints.
+- Global 2 MiB declared request-body limit with explicit rejection of malformed `Content-Length` headers.
 - Separate AI-1, AI-2, and AI-3 memory credentials, with administrator override.
 - Separate memory namespaces for AI-1, AI-2, and AI-3.
 - Authenticated inter-core message inboxes: a core can send bounded JSON payloads to another core, only the recipient can read and acknowledge them, and sender identity is checked against that core's token.

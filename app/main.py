@@ -9,7 +9,7 @@ from pathlib import Path
 from typing import Literal
 
 from fastapi import Depends, FastAPI, Header, HTTPException
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, JSONResponse
 from pydantic import BaseModel, Field
 
 from app import consensus, adaptive_improvement, aggregation, inference, intelligence, knowledge_integrity_chain, orchestrator, research, research_access, research_contextual, research_dns, research_fetch, research_reader, research_intelligence, research_technical_review, self_evaluation, storage, validation, knowledge_integrity_report
@@ -34,7 +34,30 @@ app = FastAPI(
 
 @app.middleware("http")
 async def apply_security_headers(request, call_next):
-    response = await call_next(request)
+    content_length = request.headers.get("content-length")
+    if content_length is not None:
+        try:
+            declared_length = int(content_length)
+        except ValueError:
+            response = JSONResponse(
+                status_code=400,
+                content={"detail": "Invalid Content-Length header"},
+            )
+        else:
+            if declared_length < 0:
+                response = JSONResponse(
+                    status_code=400,
+                    content={"detail": "Invalid Content-Length header"},
+                )
+            elif declared_length > 2 * 1024 * 1024:
+                response = JSONResponse(
+                    status_code=413,
+                    content={"detail": "Request body exceeds the 2 MiB limit"},
+                )
+            else:
+                response = await call_next(request)
+    else:
+        response = await call_next(request)
     response.headers["X-Content-Type-Options"] = "nosniff"
     response.headers["X-Frame-Options"] = "DENY"
     response.headers["Referrer-Policy"] = "no-referrer"
