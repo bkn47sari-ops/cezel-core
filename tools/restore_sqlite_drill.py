@@ -1,6 +1,7 @@
 """Perform a safe, isolated SQLite restore drill without touching production data."""
 
 import argparse
+from contextlib import closing
 import hashlib
 import json
 import os
@@ -30,8 +31,14 @@ def restore_drill(
     The destination must not already exist. The source is opened read-only.
     A temporary file in the destination directory makes publication atomic.
     """
-    source = source.expanduser().resolve()
-    destination = destination.expanduser().resolve()
+    source = source.expanduser()
+    destination = destination.expanduser()
+    if source.is_symlink():
+        raise ValueError("SQLite backup source must not be a symbolic link")
+    if destination.is_symlink():
+        raise ValueError("Restore destination must not be a symbolic link")
+    source = source.resolve()
+    destination = destination.resolve()
     if source == destination:
         raise ValueError("Restore destination must differ from the source backup")
     if not source.is_file():
@@ -53,9 +60,11 @@ def restore_drill(
     os.close(fd)
     temporary = Path(temporary_name)
     try:
-        with sqlite3.connect(source.as_uri() + "?mode=ro", uri=True) as origin:
-            with sqlite3.connect(temporary) as restored:
-                origin.backup(restored)
+        with closing(sqlite3.connect(source.as_uri() + "?mode=ro", uri=True)) as origin:
+            with origin:
+                with closing(sqlite3.connect(temporary)) as restored:
+                    with restored:
+                        origin.backup(restored)
 
         if sha256_file(source) != source_sha256:
             raise RuntimeError("Source backup changed during the restore drill")
