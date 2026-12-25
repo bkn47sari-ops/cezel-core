@@ -23,9 +23,10 @@ write custom cryptography or commit keys to this repository.
 Run on a trusted host with access to the SQLite database:
 
 ```bash
+set -euo pipefail
 umask 077
-python -m tools.backup_sqlite
-BACKUP_FILE="$(ls -t backups/cezel-*.sqlite3 | head -n 1)"
+BACKUP_FILE="backups/cezel-$(date -u +%Y%m%dT%H%M%SZ).sqlite3"
+python -m tools.backup_sqlite --output "$BACKUP_FILE"
 : "${CEZEL_BACKUP_AGE_RECIPIENT:?Set the age public recipient}"
 age --recipient "$CEZEL_BACKUP_AGE_RECIPIENT" \
   --output "$BACKUP_FILE.age" "$BACKUP_FILE"
