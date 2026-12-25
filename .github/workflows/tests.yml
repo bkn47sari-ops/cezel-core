@@ -50,3 +50,5 @@ jobs:
       - name: Run API tests
         working-directory: source
         run: PYTHONPATH="$PWD" python -m pytest -q
+      - name: Build deployment container
+        run: docker build --tag cezel-core:ci .
