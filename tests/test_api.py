@@ -352,6 +352,10 @@ def test_admin_panel_serves_dashboard_shell_without_exposing_api_data(client):
     assert response.status_code == 200
     assert "CEZEL" in response.text
     assert "Yönetici erişimi" in response.text
+    assert "Değerlendirme geçmişi" in response.text
+    assert "/internal/evaluations/AI-1?limit=10" in response.text
+    assert "/internal/evaluations/AI-2?limit=10" in response.text
+    assert "/internal/evaluations/AI-3?limit=10" in response.text
     assert "test-secret-token" not in response.text
 
 
