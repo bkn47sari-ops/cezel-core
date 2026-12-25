@@ -182,6 +182,46 @@
         (planTasks.some(task => (Array.isArray(task.constraints) ? task.constraints : []).some(value => String(value).startsWith("depends_on_task_id=")))
           ? "bağımlılık bilgisi mevcut" : "paralel / bağımlılık tanımlanmamış"));
       card.appendChild(stages);
+      const metrics = document.createElement("div");
+      metrics.className = "muted";
+      addText(metrics,"span","Plan sonucu yükleniyor…");
+      card.appendChild(metrics);
+      const resultArea = document.createElement("div");
+      resultArea.className = "list";
+      card.appendChild(resultArea);
+      api("/internal/orchestrator/plans/" + encodeURIComponent(planId) + "/result")
+        .then(result => {
+          metrics.textContent = "Plan: " + result.status +
+            " · Tamamlanan: " + result.completed_count + "/" + result.task_count +
+            " · Bekleyen: " + result.pending_count +
+            " · Başarısız: " + result.failed_count;
+          if (result.conflicts?.length) {
+            const conflictTitle = addText(resultArea,"b","Yapısal çıktı çelişkileri: " + result.conflicts.length);
+            conflictTitle.className = "status";
+            result.conflicts.forEach(conflict => {
+              const detail = document.createElement("div");
+              detail.className = "item";
+              addText(detail,"b","İddia anahtarı: " + conflict.claim);
+              conflict.values.forEach(value => addText(detail,"div",value.core + ": " + JSON.stringify(value.value)));
+              resultArea.appendChild(detail);
+            });
+          } else {
+            addText(resultArea,"small","Tamamlanan çıktılarda aynı anahtara bağlı farklı değer tespit edilmedi.");
+          }
+          result.outputs?.forEach(output => {
+            const outputItem = document.createElement("div");
+            outputItem.className = "item";
+            addText(outputItem,"b",output.core + " · çıktı");
+            const raw = JSON.stringify(output.result);
+            addText(outputItem,"small",raw.length > 700 ? raw.slice(0,700) + "…" : raw);
+            resultArea.appendChild(outputItem);
+          });
+          if (result.report?.limitations?.length) {
+            const note = addText(resultArea,"small","Sınırlamalar: " + result.report.limitations.join(" "));
+            note.className = "muted";
+          }
+        })
+        .catch(error => { metrics.textContent = "Plan sonucu alınamadı: " + error.message; });
       $("plan-groups").appendChild(card);
     });
     if (!tasks.tasks.length) {
