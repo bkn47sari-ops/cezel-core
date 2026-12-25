@@ -6,6 +6,7 @@ No provider or model is bundled here.
 """
 from __future__ import annotations
 
+import hashlib
 import importlib
 import json
 import os
@@ -51,7 +52,9 @@ def backend_status(core: str | None = None) -> dict[str, object]:
         load_backend(core)
     except InferenceConfigurationError:
         return {"configured": True, "ready": False, "status": "invalid_configuration", "scope": core or "global", "global_fallback_allowed": fallback_allowed}
-    return {"configured": True, "ready": True, "status": "backend_loaded", "scope": core or "global", "source": "core_specific" if core_spec else "global_fallback", "global_fallback_allowed": fallback_allowed}
+    selected_spec = core_spec or effective_global_spec
+    fingerprint = hashlib.sha256(selected_spec.encode("utf-8")).hexdigest()[:16]
+    return {"configured": True, "ready": True, "status": "backend_loaded", "scope": core or "global", "source": "core_specific" if core_spec else "global_fallback", "global_fallback_allowed": fallback_allowed, "backend_fingerprint": fingerprint}
 
 
 def generate(core: str, message: str) -> dict[str, Any]:
