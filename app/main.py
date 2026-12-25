@@ -811,6 +811,21 @@ def remove_memory(core: Core, key: str, authorization: str | None = Header(defau
     return {"deleted": True, "core": core, "key": key}
 
 
+
+@app.get("/internal/operations/messages", dependencies=[Depends(require_token)])
+def admin_core_message_log(limit: int = 100) -> dict[str, object]:
+    if limit < 1 or limit > 200:
+        raise HTTPException(status_code=422, detail="limit must be between 1 and 200")
+    messages = storage.list_all_core_messages(limit)
+    return {
+        "messages": messages,
+        "count": len(messages),
+        "limit": limit,
+        "scope": "recent_all_statuses",
+    }
+
+
+
 @app.post("/internal/cores/{recipient_core}/messages")
 def send_core_message(
     recipient_core: Core,
