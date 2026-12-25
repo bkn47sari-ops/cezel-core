@@ -326,3 +326,13 @@ invalid UTF-8/JSON responses. The configured base URL must use HTTPS and cannot
 contain URL credentials, a query string, or a fragment. Network and HTTP failures
 are returned as sanitized errors; provider response bodies and credentials are
 not included in error messages.
+
+
+## Dependency-Aware Orchestrator Dispatch v1
+
+Create a plan with `POST /internal/orchestrator/plan`, then dispatch it with
+`POST /internal/orchestrator/plans/{plan_id}/dispatch`. Dispatch queues only
+tasks whose dependencies are already completed. When a worker marks a task
+completed, the API automatically queues newly eligible dependent tasks in that
+same plan. Workers still claim and execute tasks separately; this does not
+invoke an AI model or run a worker process inside the API.
