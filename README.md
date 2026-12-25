@@ -70,15 +70,13 @@ Claim comparisons include a deterministic 0-100 metadata and traceability score 
 
 ## Deployment status
 
-**Not production-ready and not currently deployed.** The storage adapter now supports SQLite for local development and PostgreSQL through `CEZEL_DATABASE_URL`. Set the full PostgreSQL connection URL as a hosting-provider secret. SQLite remains the fallback when that variable is empty. PostgreSQL support, an initial schema-version marker, and backup/restore instructions are present. CI and a live database integration test must pass before production use.
-
-A deployment manifest remains intentionally absent until durable database support is verified. Do not add real API tokens, passwords, database URLs, or other secrets to this public repository. Configure them as encrypted environment variables at the hosting provider.
+**Not production-ready and not currently deployed.** The storage adapter supports SQLite for local development and PostgreSQL through `CEZEL_DATABASE_URL`. SQLite remains the fallback when that variable is empty. The current CI workflow runs the API test suite against PostgreSQL and builds the Docker image. These checks passed on the latest validated commit. A real hosting environment, production database, secret configuration, backup/restore drill, and live deployment verification are still required. Do not add real API tokens, passwords, database URLs, or other secrets to this public repository. Configure them as encrypted environment variables at the hosting provider.
 
 ## Planned production work
 
 1. Add migration locking or a single-runner deployment guard before multi-instance production deployment.
 2. Add audit logging for administrative and memory-changing operations without recording secret values or unnecessary user content.
-3. Complete CI verification for the latest commit and a live PostgreSQL deployment test.
+3. Add a deployment-environment PostgreSQL smoke test and verify backup restoration before production release.
 4. Add write controls to the administration panel only after security review.
 5. Install and review a self-hosted/custom inference backend, then configure `CEZEL_INFERENCE_BACKEND=package.module:function`; this interface is not itself a trained model.
 
