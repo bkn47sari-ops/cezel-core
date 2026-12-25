@@ -82,3 +82,44 @@ def test_openai_compatible_backend_rejects_empty_provider_content(monkeypatch):
     )
     with pytest.raises(ValueError, match="empty"):
         backend.generate("AI-3", "hello")
+
+
+
+def test_openai_compatible_backend_rejects_oversized_response(monkeypatch):
+    configure(monkeypatch)
+
+    class OversizedResponse(FakeResponse):
+        def read(self, limit):
+            return b"x" * limit
+
+    monkeypatch.setattr(
+        backend, "urlopen",
+        lambda request, timeout: OversizedResponse({}),
+    )
+    with pytest.raises(ValueError, match="1 MB limit"):
+        backend.generate("AI-1", "hello")
+
+
+def test_openai_compatible_backend_rejects_url_query_and_fragment(monkeypatch):
+    configure(monkeypatch)
+    monkeypatch.setenv(
+        "CEZEL_OPENAI_COMPATIBLE_BASE_URL",
+        "https://provider.example/v1?token=unsafe#fragment",
+    )
+    with pytest.raises(ValueError, match="HTTPS"):
+        backend.generate("AI-1", "hello")
+
+
+def test_openai_compatible_backend_rejects_invalid_json(monkeypatch):
+    configure(monkeypatch)
+
+    class InvalidJsonResponse(FakeResponse):
+        def read(self, limit):
+            return b"not-json"
+
+    monkeypatch.setattr(
+        backend, "urlopen",
+        lambda request, timeout: InvalidJsonResponse({}),
+    )
+    with pytest.raises(ValueError, match="invalid JSON"):
+        backend.generate("AI-1", "hello")
