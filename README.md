@@ -337,3 +337,17 @@ tasks whose dependencies are already completed. When a worker marks a task
 completed, the API automatically queues newly eligible dependent tasks in that
 same plan. Workers still claim and execute tasks separately; this does not
 invoke an AI model or run a worker process inside the API.
+
+
+## Admin Evaluation History and Container Deployment
+
+The private admin console at `/admin` now displays the latest 10 evaluation records
+for each core, including evaluation type, timestamp, and structural score. The
+underlying authenticated evaluation history endpoints remain scoped to the
+requested core.
+
+A non-root Docker image and container health check are provided in
+`Dockerfile`. See [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md) for local container
+commands, production configuration requirements, release checks, and current
+deployment boundaries. Adding the container definition does not deploy the
+service or provision hosting, a domain, database, or model credentials.
