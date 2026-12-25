@@ -72,7 +72,7 @@ Start a test instance pointed at the restored database, verify `/ready`, and per
 
 Backups are not configured or uploaded automatically by this repository. Configure the database provider's scheduled backups and point-in-time recovery separately. A practical starting retention policy is 7 daily, 4 weekly, and 12 monthly recovery points, adjusted to the service's recovery objectives and storage limits. Keep at least one encrypted copy in a separate account or region, restrict restore permissions, and periodically test a restore into an isolated database. Treat backup encryption keys as production secrets and test key recovery as part of the drill. Never delete the last known-good backup until a newer backup has passed integrity and application-level restore checks.
 
-For SQLite, schedule `python -m tools.backup_sqlite` with the host's scheduler and send the resulting files to encrypted off-host storage. The utility creates a local backup only; it does not implement scheduling, remote upload, retention deletion, or encryption. A separate retention planner can identify old timestamped backups without deleting anything by default:
+For SQLite, schedule `python -m tools.backup_sqlite` with the host's scheduler and send the resulting files to encrypted off-host storage. See [backup encryption and recovery](BACKUP_SECURITY.md) for an age-based encryption and restore-drill procedure. The utility creates a local backup only; it does not implement scheduling, remote upload, retention deletion, or encryption. A separate retention planner can identify old timestamped backups without deleting anything by default:
 
 ```bash
 python -m tools.retention_sqlite_backups --directory backups
