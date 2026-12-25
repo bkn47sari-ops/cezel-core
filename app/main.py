@@ -50,26 +50,26 @@ async def apply_security_headers(request, call_next):
     else:
         content_length = request.headers.get("content-length")
         if content_length is not None:
-        try:
-            declared_length = int(content_length)
-        except ValueError:
-            response = JSONResponse(
-                status_code=400,
-                content={"detail": "Invalid Content-Length header"},
-            )
-        else:
-            if declared_length < 0:
+            try:
+                declared_length = int(content_length)
+            except ValueError:
                 response = JSONResponse(
                     status_code=400,
                     content={"detail": "Invalid Content-Length header"},
                 )
-            elif declared_length > 2 * 1024 * 1024:
-                response = JSONResponse(
-                    status_code=413,
-                    content={"detail": "Request body exceeds the 2 MiB limit"},
-                )
             else:
-                response = await call_next(request)
+                if declared_length < 0:
+                    response = JSONResponse(
+                        status_code=400,
+                        content={"detail": "Invalid Content-Length header"},
+                    )
+                elif declared_length > 2 * 1024 * 1024:
+                    response = JSONResponse(
+                        status_code=413,
+                        content={"detail": "Request body exceeds the 2 MiB limit"},
+                    )
+                else:
+                    response = await call_next(request)
         else:
             response = await call_next(request)
     response.headers["X-Content-Type-Options"] = "nosniff"
