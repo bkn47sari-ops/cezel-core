@@ -1091,12 +1091,49 @@ def finish_task(
     return get_task(task_id)
 
 
-def claim_next_task(worker_id: str, lease_seconds: int = 120) -> dict[str, Any] | None:
-    """Atomically lease the oldest queued task, or reclaim an expired lease."""
+def claim_next_task(
+    worker_id: str,
+    lease_seconds: int = 120,
+    max_attempts: int = 3,
+) -> dict[str, Any] | None:
+    """Lease the oldest eligible task and terminally fail exhausted expired leases."""
+    if lease_seconds < 1 or max_attempts < 1:
+        raise ValueError("lease_seconds and max_attempts must be positive")
     now = datetime.now(timezone.utc)
     now_text = now.isoformat()
     expires_text = (now + timedelta(seconds=lease_seconds)).isoformat()
     with connect() as db:
+        # A worker that repeatedly disappears must not keep a task cycling forever.
+        exhausted = _execute(
+            db,
+            """SELECT task_id FROM tasks
+               WHERE status = 'worker_claimed'
+                 AND lease_expires_at <= ?
+                 AND attempt_count >= ?
+                 AND cancel_requested = FALSE""",
+            (now_text, max_attempts),
+        ).fetchall()
+        exhausted_ids = [row["task_id"] for row in exhausted]
+        if exhausted_ids:
+            placeholders = ", ".join("?" for _ in exhausted_ids)
+            _execute(
+                db,
+                f"""UPDATE task_attempts
+                    SET finished_at = ?, outcome = 'lease_expired',
+                        error_message = 'Worker lease expired after maximum attempts'
+                    WHERE task_id IN ({placeholders}) AND finished_at IS NULL""",
+                (now_text, *exhausted_ids),
+            )
+            _execute(
+                db,
+                f"""UPDATE tasks
+                    SET status = 'failed', finished_at = ?, lease_expires_at = NULL,
+                        error_message = 'Worker lease expired after maximum attempts'
+                    WHERE task_id IN ({placeholders}) AND status = 'worker_claimed'
+                      AND lease_expires_at <= ? AND attempt_count >= ?
+                      AND cancel_requested = FALSE""",
+                (now_text, *exhausted_ids, now_text, max_attempts),
+            )
         candidate = _execute(
             db,
             """SELECT t.task_id FROM tasks t
