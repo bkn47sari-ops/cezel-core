@@ -18,7 +18,7 @@ def test_migrations_are_recorded_and_idempotent(tmp_path, monkeypatch):
             ).fetchall()
         ]
 
-    assert versions == [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21]
+    assert versions == [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 22]
     assert storage.get_memory("AI-1", "migration-check")["content"] == saved["content"]
 
 
@@ -120,7 +120,7 @@ def test_concurrent_processes_initialize_schema_once(tmp_path, monkeypatch):
             ).fetchall()
         }
 
-    assert versions == list(range(1, 22))
+    assert versions == list(range(1, 23))
     assert "evaluation_runs" in tables
     assert "knowledge_review_syntheses" in tables
 
@@ -162,7 +162,7 @@ def test_failed_migration_rolls_back_schema_and_can_retry(tmp_path, monkeypatch)
                 db, "SELECT version FROM schema_migrations ORDER BY version"
             ).fetchall()
         ]
-    assert versions == list(range(1, 22))
+    assert versions == list(range(1, 23))
 
 def test_postgres_failed_migration_rolls_back_schema_and_can_retry(monkeypatch):
     import os
@@ -219,7 +219,7 @@ def test_postgres_failed_migration_rolls_back_schema_and_can_retry(monkeypatch):
                     db, "SELECT version FROM schema_migrations ORDER BY version"
                 ).fetchall()
             ]
-        assert versions == list(range(1, 22))
+        assert versions == list(range(1, 23))
     finally:
         with psycopg.connect(database_url) as admin:
             admin.execute(f'DROP SCHEMA IF EXISTS "{schema}" CASCADE')
@@ -232,17 +232,17 @@ def test_migration_status_detects_missing_and_unexpected_versions(tmp_path, monk
     healthy = storage.migration_status()
     assert healthy["healthy"] is True
     assert healthy["history_available"] is True
-    assert healthy["current_version"] == 21
+    assert healthy["current_version"] == 22
     assert healthy["missing_versions"] == []
     assert healthy["unexpected_versions"] == []
 
     with storage.connect() as db:
-        storage._execute(db, "DELETE FROM schema_migrations WHERE version = ?", (21,))
+        storage._execute(db, "DELETE FROM schema_migrations WHERE version = ?", (22,))
         storage._execute(db, "INSERT INTO schema_migrations (version) VALUES (?)", (999,))
 
     damaged = storage.migration_status()
     assert damaged["healthy"] is False
-    assert damaged["missing_versions"] == [21]
+    assert damaged["missing_versions"] == [22]
     assert damaged["unexpected_versions"] == [999]
     assert damaged["current_version"] == 999
 
