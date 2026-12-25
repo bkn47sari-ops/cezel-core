@@ -266,6 +266,17 @@ def _migration_plan() -> dict[int, tuple[str, ...]]:
             "ALTER TABLE knowledge_review_syntheses ADD COLUMN result_fingerprint TEXT",
             "ALTER TABLE knowledge_review_syntheses ADD COLUMN integrity_version INTEGER NOT NULL DEFAULT 0",
         ),
+        21: (
+            """CREATE TABLE IF NOT EXISTS evaluation_runs (
+                evaluation_id TEXT PRIMARY KEY,
+                core TEXT NOT NULL CHECK (core IN ('AI-1', 'AI-2', 'AI-3')),
+                evaluation_type TEXT NOT NULL CHECK (evaluation_type IN ('self_evaluation', 'adaptive_improvement')),
+                score INTEGER NOT NULL CHECK (score BETWEEN 0 AND 100),
+                report_json TEXT NOT NULL,
+                created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+            )""",
+            "CREATE INDEX IF NOT EXISTS idx_evaluation_runs_core_created ON evaluation_runs(core, created_at)",
+        ),
     }
 
 
@@ -1549,3 +1560,58 @@ def list_knowledge_review_syntheses(node_id, limit=50):
         item["result"] = json.loads(item.pop("result_json"))
         items.append(item)
     return items
+
+
+def save_evaluation_run(
+    evaluation_id: str,
+    core: str,
+    evaluation_type: str,
+    score: int,
+    report: dict[str, Any],
+) -> dict[str, Any]:
+    """Persist a bounded evaluation report, never the submitted model output."""
+    report_json = json.dumps(report, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
+    with connect() as db:
+        _execute(
+            db,
+            """INSERT INTO evaluation_runs
+               (evaluation_id, core, evaluation_type, score, report_json)
+               VALUES (?, ?, ?, ?, ?)""",
+            (evaluation_id, core, evaluation_type, score, report_json),
+        )
+        row = _execute(
+            db,
+            """SELECT evaluation_id, core, evaluation_type, score, report_json, created_at
+               FROM evaluation_runs WHERE evaluation_id = ?""",
+            (evaluation_id,),
+        ).fetchone()
+    return _evaluation_run_dict(row)
+
+
+def _evaluation_run_dict(row: Any) -> dict[str, Any]:
+    item = dict(row)
+    item["report"] = json.loads(item.pop("report_json"))
+    return item
+
+
+def list_evaluation_runs(core: str, limit: int = 50) -> list[dict[str, Any]]:
+    with connect() as db:
+        rows = _execute(
+            db,
+            """SELECT evaluation_id, core, evaluation_type, score, report_json, created_at
+               FROM evaluation_runs WHERE core = ?
+               ORDER BY created_at DESC, evaluation_id DESC LIMIT ?""",
+            (core, limit),
+        ).fetchall()
+    return [_evaluation_run_dict(row) for row in rows]
+
+
+def get_evaluation_run(core: str, evaluation_id: str) -> dict[str, Any] | None:
+    with connect() as db:
+        row = _execute(
+            db,
+            """SELECT evaluation_id, core, evaluation_type, score, report_json, created_at
+               FROM evaluation_runs WHERE core = ? AND evaluation_id = ?""",
+            (core, evaluation_id),
+        ).fetchone()
+    return _evaluation_run_dict(row) if row is not None else None
