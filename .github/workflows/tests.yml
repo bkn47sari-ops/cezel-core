@@ -58,7 +58,7 @@ jobs:
           sudo apt-get install --yes postgresql-client
           pg_dump --format=custom --no-owner --no-acl --file=/tmp/cezel-ci.dump "$CEZEL_DATABASE_URL"
           pg_restore --list /tmp/cezel-ci.dump >/dev/null
-          createdb "$CEZEL_RESTORE_DATABASE_URL"
+          psql "$CEZEL_DATABASE_URL" -v ON_ERROR_STOP=1 -c "CREATE DATABASE cezel_restore"
           pg_restore --exit-on-error --no-owner --no-acl --dbname="$CEZEL_RESTORE_DATABASE_URL" /tmp/cezel-ci.dump
           source_tables="$(psql "$CEZEL_DATABASE_URL" -Atqc "SELECT COUNT(*) FROM information_schema.tables WHERE table_schema = 'public' AND table_type = 'BASE TABLE'")"
           restored_tables="$(psql "$CEZEL_RESTORE_DATABASE_URL" -Atqc "SELECT COUNT(*) FROM information_schema.tables WHERE table_schema = 'public' AND table_type = 'BASE TABLE'")"
