@@ -608,6 +608,14 @@ def plan_task(request: TaskPlanRequest) -> dict[str, object]:
 def task_operations() -> dict[str, object]:
     return storage.task_operations_summary()
 
+@app.get("/internal/operations/tasks/{task_id}/attempts", dependencies=[Depends(require_token)])
+def task_attempt_history(task_id: str, limit: int = 50) -> dict[str, object]:
+    task = storage.get_task(task_id)
+    if task is None:
+        raise HTTPException(status_code=404, detail="Task not found")
+    attempts = storage.list_task_attempts(task_id, limit)
+    return {"task_id": task_id, "count": len(attempts), "attempts": attempts}
+
 
 @app.get("/internal/tasks", dependencies=[Depends(require_token)])
 def get_tasks(
