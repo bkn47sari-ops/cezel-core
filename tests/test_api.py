@@ -3438,3 +3438,57 @@ def test_task_attempt_history_records_worker_failure_and_requires_admin_auth(cli
     assert attempt["error_message"] == "temporary test failure"
     assert attempt["started_at"]
     assert attempt["finished_at"]
+
+
+
+def test_core_message_send_is_idempotent_for_client_message_id(client):
+    payload = {
+        "sender_core": "AI-1",
+        "message_id": "client-message-retry-001",
+        "task_id": "task-retry-001",
+        "payload": {"message_type": "handoff", "value": 7},
+    }
+    first = client.post(
+        "/internal/cores/AI-2/messages", headers=auth(), json=payload
+    )
+    assert first.status_code == 200
+    assert first.json()["replayed"] is False
+    message_id = first.json()["message"]["message_id"]
+
+    replay = client.post(
+        "/internal/cores/AI-2/messages", headers=auth(), json=payload
+    )
+    assert replay.status_code == 200
+    assert replay.json()["replayed"] is True
+    assert replay.json()["message"]["message_id"] == message_id
+
+    inbox = client.get(
+        "/internal/cores/AI-2/messages",
+        headers={"Authorization": "Bearer test-ai-2-secret"},
+    )
+    assert inbox.status_code == 200
+    assert [item["message_id"] for item in inbox.json()["messages"]].count(message_id) == 1
+
+
+def test_core_message_id_cannot_be_reused_with_different_content(client):
+    first = client.post(
+        "/internal/cores/AI-2/messages",
+        headers=auth(),
+        json={
+            "sender_core": "AI-1",
+            "message_id": "client-message-conflict-001",
+            "payload": {"value": "original"},
+        },
+    )
+    assert first.status_code == 200
+
+    conflict = client.post(
+        "/internal/cores/AI-2/messages",
+        headers=auth(),
+        json={
+            "sender_core": "AI-1",
+            "message_id": "client-message-conflict-001",
+            "payload": {"value": "changed"},
+        },
+    )
+    assert conflict.status_code == 409
