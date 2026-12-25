@@ -3464,7 +3464,7 @@ def test_core_message_send_is_idempotent_for_client_message_id(client):
 
     inbox = client.get(
         "/internal/cores/AI-2/messages",
-        headers={"Authorization": "Bearer test-ai-2-secret"},
+        headers=auth(),
     )
     assert inbox.status_code == 200
     assert [item["message_id"] for item in inbox.json()["messages"]].count(message_id) == 1
