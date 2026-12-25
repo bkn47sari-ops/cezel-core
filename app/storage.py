@@ -821,7 +821,7 @@ def list_tasks(status: str | None = None, limit: int = 100) -> list[dict[str, An
 
 
 def task_operations_summary() -> dict[str, Any]:
-    """Return exact all-time task and worker-lease counters without exposing task payloads."""
+    """Return all-time task, lease, and measured worker-attempt analytics."""
     now_text = datetime.now(timezone.utc).isoformat()
     with connect() as db:
         rows = _execute(
@@ -836,8 +836,54 @@ def task_operations_summary() -> dict[str, Any]:
                FROM tasks GROUP BY status""",
             (now_text,),
         ).fetchall()
+        attempt_rows = _execute(
+            db,
+            """SELECT a.worker_id, t.assigned_core, a.started_at, a.finished_at, a.outcome
+               FROM task_attempts a
+               JOIN tasks t ON t.task_id = a.task_id""",
+        ).fetchall()
 
     status_counts = {row["status"]: int(row["count"]) for row in rows}
+    worker_stats: dict[str, dict[str, Any]] = {}
+    core_stats: dict[str, dict[str, Any]] = {}
+    durations: list[float] = []
+    completed = failed = active = 0
+    for attempt in attempt_rows:
+        outcome = attempt["outcome"]
+        if outcome == "completed":
+            completed += 1
+        elif outcome == "failed":
+            failed += 1
+        else:
+            active += 1
+        started = attempt["started_at"]
+        finished = attempt["finished_at"]
+        if finished and started:
+            try:
+                seconds = (datetime.fromisoformat(finished) - datetime.fromisoformat(started)).total_seconds()
+                if seconds >= 0:
+                    durations.append(seconds)
+            except (TypeError, ValueError):
+                pass
+        for key, collection in (("worker_id", worker_stats), ("assigned_core", core_stats)):
+            name = str(attempt[key] or "unknown")
+            stats = collection.setdefault(name, {"attempts": 0, "completed": 0, "failed": 0, "in_progress": 0})
+            stats["attempts"] += 1
+            if outcome == "completed":
+                stats["completed"] += 1
+            elif outcome == "failed":
+                stats["failed"] += 1
+            else:
+                stats["in_progress"] += 1
+
+    def finalize_stats(collection: dict[str, dict[str, Any]]) -> dict[str, dict[str, Any]]:
+        for stats in collection.values():
+            finished_count = stats["completed"] + stats["failed"]
+            stats["success_rate_percent"] = round(stats["completed"] * 100 / finished_count, 1) if finished_count else None
+        return collection
+
+    durations.sort()
+    average_duration = round(sum(durations) / len(durations), 2) if durations else None
     return {
         "total": sum(status_counts.values()),
         "by_status": status_counts,
@@ -845,6 +891,14 @@ def task_operations_summary() -> dict[str, Any]:
         "active_worker_leases": sum(int(row["claimed_count"] or 0) for row in rows),
         "expired_worker_leases": sum(int(row["expired_count"] or 0) for row in rows),
         "failed_tasks": status_counts.get("failed", 0),
+        "attempts": {
+            "total": len(attempt_rows), "completed": completed, "failed": failed,
+            "in_progress": active,
+            "success_rate_percent": round(completed * 100 / (completed + failed), 1) if completed + failed else None,
+            "average_duration_seconds": average_duration,
+        },
+        "by_worker": finalize_stats(worker_stats),
+        "by_core": finalize_stats(core_stats),
         "generated_at": now_text,
         "scope": "all_tasks",
     }
