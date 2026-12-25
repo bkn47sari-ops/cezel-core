@@ -3230,3 +3230,41 @@ def test_database_migration_status_is_admin_only_and_reports_health(client):
     assert body["unexpected_versions"] == []
 
 
+
+
+
+def test_admin_message_log_shows_pending_and_acknowledged_messages(client):
+    pending = client.post(
+        "/internal/cores/AI-2/messages",
+        headers=auth(),
+        json={"sender_core": "AI-1", "task_id": "task-123", "payload": {"message_type": "handoff"}},
+    )
+    assert pending.status_code == 200
+    pending_id = pending.json()["message"]["message_id"]
+    acknowledged = client.post(
+        f"/internal/cores/AI-2/messages/{pending_id}/ack",
+        headers=auth(),
+    )
+    assert acknowledged.status_code == 200
+
+    second = client.post(
+        "/internal/cores/AI-3/messages",
+        headers=auth(),
+        json={"sender_core": "AI-2", "payload": {"message_type": "review"}},
+    )
+    assert second.status_code == 200
+
+    response = client.get("/internal/operations/messages?limit=20", headers=auth())
+    assert response.status_code == 200
+    body = response.json()
+    assert body["count"] == 2
+    assert {message["status"] for message in body["messages"]} == {"pending", "acknowledged"}
+    assert {message["message_id"] for message in body["messages"]} == {
+        pending_id, second.json()["message"]["message_id"]
+    }
+
+
+def test_admin_message_log_requires_auth_and_bounds_limit(client):
+    assert client.get("/internal/operations/messages").status_code == 401
+    response = client.get("/internal/operations/messages?limit=201", headers=auth())
+    assert response.status_code == 422
