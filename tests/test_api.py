@@ -1198,6 +1198,16 @@ def test_core_message_delivery_isolated_and_acknowledged(client, monkeypatch):
     )
     assert ack.status_code == 200
     assert ack.json()["acknowledged"] is True
+    assert ack.json()["already_acknowledged"] is False
+
+    # A lost response must not make a safe retry fail or duplicate the audit event.
+    repeated_ack = client.post(
+        f"/internal/cores/AI-2/messages/{message['message_id']}/ack",
+        headers={"Authorization": "Bearer ai-two-secret"},
+    )
+    assert repeated_ack.status_code == 200
+    assert repeated_ack.json()["already_acknowledged"] is True
+    assert repeated_ack.json()["message"]["status"] == "acknowledged"
 
     empty = client.get(
         "/internal/cores/AI-2/messages",
