@@ -163,3 +163,63 @@ def test_failed_migration_rolls_back_schema_and_can_retry(tmp_path, monkeypatch)
         ]
     assert versions == list(range(1, 22))
 
+def test_postgres_failed_migration_rolls_back_schema_and_can_retry(monkeypatch):
+    import os
+    import uuid
+    from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
+
+    import psycopg
+    import pytest
+
+    database_url = os.getenv("CEZEL_DATABASE_URL", "").strip()
+    if not database_url.startswith(("postgres://", "postgresql://")):
+        pytest.skip("PostgreSQL integration database is not configured")
+
+    schema = f"migration_rollback_{uuid.uuid4().hex}"
+    with psycopg.connect(database_url) as admin:
+        admin.execute(f'CREATE SCHEMA "{schema}"')
+
+    parts = urlsplit(database_url)
+    query = dict(parse_qsl(parts.query, keep_blank_values=True))
+    query["options"] = f"-csearch_path={schema}"
+    isolated_url = urlunsplit(
+        (parts.scheme, parts.netloc, parts.path, urlencode(query), parts.fragment)
+    )
+    real_plan = storage._migration_plan
+    monkeypatch.setattr(storage, "DATABASE_URL", isolated_url)
+    monkeypatch.setattr(
+        storage,
+        "_migration_plan",
+        lambda: {
+            1: ("CREATE TABLE migration_probe (id INTEGER PRIMARY KEY)",),
+            2: ("THIS IS NOT VALID SQL",),
+        },
+    )
+
+    try:
+        with pytest.raises(Exception):
+            storage.initialize()
+
+        with storage.connect() as db:
+            state = storage._execute(
+                db,
+                "SELECT to_regclass('migration_probe') AS probe, "
+                "to_regclass('schema_migrations') AS migrations",
+            ).fetchone()
+        assert state["probe"] is None
+        assert state["migrations"] is None
+
+        monkeypatch.setattr(storage, "_migration_plan", real_plan)
+        storage.initialize()
+        with storage.connect() as db:
+            versions = [
+                row["version"]
+                for row in storage._execute(
+                    db, "SELECT version FROM schema_migrations ORDER BY version"
+                ).fetchall()
+            ]
+        assert versions == list(range(1, 22))
+    finally:
+        with psycopg.connect(database_url) as admin:
+            admin.execute(f'DROP SCHEMA IF EXISTS "{schema}" CASCADE')
+
