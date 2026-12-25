@@ -38,3 +38,47 @@ def test_retention_ignores_invalid_timestamp_names(tmp_path):
     invalid.write_bytes(b"keep")
 
     assert select_backups(tmp_path, 0, 0, 0) == []
+
+
+
+def test_retention_cli_dry_run_does_not_delete_and_apply_is_scoped(tmp_path):
+    import subprocess
+    import sys
+
+    candidate = _backup(tmp_path, "20261201T120000Z")
+    unrelated = tmp_path / "keep-me.txt"
+    unrelated.write_text("important")
+    symlink = tmp_path / "cezel-20261202T120000Z.sqlite3"
+    try:
+        symlink.symlink_to(candidate)
+    except (NotImplementedError, OSError):
+        symlink = None
+
+    command = [
+        sys.executable,
+        "-m",
+        "tools.retention_sqlite_backups",
+        "--directory",
+        str(tmp_path),
+        "--keep-daily",
+        "0",
+        "--keep-weekly",
+        "0",
+        "--keep-monthly",
+        "0",
+    ]
+    dry_run = subprocess.run(command, capture_output=True, text=True, check=True)
+    assert "Would delete:" in dry_run.stdout
+    assert candidate.exists()
+    assert unrelated.read_text() == "important"
+    if symlink is not None:
+        assert symlink.is_symlink()
+
+    applied = subprocess.run(
+        command + ["--apply"], capture_output=True, text=True, check=True
+    )
+    assert "Deleted:" in applied.stdout
+    assert not candidate.exists()
+    assert unrelated.read_text() == "important"
+    if symlink is not None:
+        assert symlink.is_symlink()
