@@ -67,3 +67,19 @@ def test_verifier_rejects_missing_file(tmp_path):
 
     with pytest.raises(FileNotFoundError):
         verify_database(tmp_path / "missing.sqlite3")
+
+
+
+def test_verifier_rejects_missing_migration_version(tmp_path):
+    database = tmp_path / "migration-gap.sqlite3"
+    with sqlite3.connect(database) as db:
+        db.execute("CREATE TABLE schema_migrations (version INTEGER PRIMARY KEY)")
+        db.executemany(
+            "INSERT INTO schema_migrations(version) VALUES (?)",
+            [(1,), (3,)],
+        )
+
+    report = verify_database(database)
+
+    assert report["healthy"] is False
+    assert report["migration_history_valid"] is False
