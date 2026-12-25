@@ -903,14 +903,22 @@ def acknowledge_core_inbox_message(
     authorization: str | None = Header(default=None),
 ) -> dict[str, object]:
     require_core_token(core, authorization)
+    existing = storage.get_core_message(message_id)
     message = storage.acknowledge_core_message(message_id, core)
     if message is None:
-        existing = storage.get_core_message(message_id)
-        if existing is None or existing["recipient_core"] != core:
-            raise HTTPException(status_code=404, detail="Message not found")
-        raise HTTPException(status_code=409, detail="Message is already acknowledged")
-    storage.record_audit_event("core.message_acknowledged", _core_actor_scope(core, authorization), core, message_id)
-    return {"message": message, "acknowledged": True}
+        raise HTTPException(status_code=404, detail="Message not found")
+    already_acknowledged = bool(
+        existing
+        and existing["recipient_core"] == core
+        and existing["status"] == "acknowledged"
+    )
+    if not already_acknowledged:
+        storage.record_audit_event("core.message_acknowledged", _core_actor_scope(core, authorization), core, message_id)
+    return {
+        "message": message,
+        "acknowledged": True,
+        "already_acknowledged": already_acknowledged,
+    }
 
 
 @app.post("/internal/evolution/proposals", dependencies=[Depends(require_token)])
