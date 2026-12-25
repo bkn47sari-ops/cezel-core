@@ -278,6 +278,20 @@ def _migration_plan() -> dict[int, tuple[str, ...]]:
             )""",
             "CREATE INDEX IF NOT EXISTS idx_evaluation_runs_core_created ON evaluation_runs(core, created_at)",
         ),
+        22: (
+            """CREATE TABLE IF NOT EXISTS task_attempts (
+                task_id TEXT NOT NULL REFERENCES tasks(task_id) ON DELETE CASCADE,
+                attempt_number INTEGER NOT NULL,
+                worker_id TEXT NOT NULL,
+                started_at TEXT NOT NULL,
+                lease_expires_at TEXT NOT NULL,
+                finished_at TEXT,
+                outcome TEXT,
+                error_message TEXT,
+                PRIMARY KEY(task_id, attempt_number)
+            )""",
+            "CREATE INDEX IF NOT EXISTS idx_task_attempts_task_started ON task_attempts(task_id, started_at)",
+        ),
     }
 
 
@@ -765,6 +779,21 @@ def get_task(task_id: str) -> dict[str, Any] | None:
     return _task_dict(row)
 
 
+def list_task_attempts(task_id: str, limit: int = 50) -> list[dict[str, Any]]:
+    """Return bounded chronological execution history for one task."""
+    bounded_limit = max(1, min(int(limit), 100))
+    with connect() as db:
+        rows = _execute(
+            db,
+            """SELECT task_id, attempt_number, worker_id, started_at,
+                      lease_expires_at, finished_at, outcome, error_message
+               FROM task_attempts WHERE task_id = ?
+               ORDER BY attempt_number DESC LIMIT ?""",
+            (task_id, bounded_limit),
+        ).fetchall()
+    return [dict(row) for row in reversed(rows)]
+
+
 def list_tasks(status: str | None = None, limit: int = 100) -> list[dict[str, Any]]:
     bounded_limit = max(1, min(limit, 500))
     with connect() as db:
@@ -935,6 +964,13 @@ def finish_task(
         )
         if cursor.rowcount == 0:
             return None
+        _execute(
+            db,
+            """UPDATE task_attempts
+               SET finished_at = ?, outcome = ?, error_message = ?
+               WHERE task_id = ? AND worker_id = ? AND finished_at IS NULL""",
+            (now_text, final_status, error_message, task_id, worker_id),
+        )
     return get_task(task_id)
 
 
@@ -976,6 +1012,18 @@ def claim_next_task(worker_id: str, lease_seconds: int = 120) -> dict[str, Any] 
         )
         if cursor.rowcount == 0:
             return None
+        claimed = _execute(
+            db,
+            "SELECT attempt_count FROM tasks WHERE task_id = ?",
+            (candidate["task_id"],),
+        ).fetchone()
+        _execute(
+            db,
+            """INSERT INTO task_attempts
+               (task_id, attempt_number, worker_id, started_at, lease_expires_at)
+               VALUES (?, ?, ?, ?, ?)""",
+            (candidate["task_id"], claimed["attempt_count"], worker_id, now_text, expires_text),
+        )
         row = _execute(
             db,
             """SELECT task_id, task_type, assigned_core, objective,
