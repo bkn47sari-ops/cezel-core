@@ -31,6 +31,7 @@ def connect() -> Iterator[Any]:
             path.parent.mkdir(parents=True, exist_ok=True)
         with sqlite3.connect(DB_PATH) as db:
             db.row_factory = sqlite3.Row
+            db.execute("PRAGMA foreign_keys = ON")
             yield db
 
 
