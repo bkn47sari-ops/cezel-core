@@ -123,3 +123,43 @@ def test_concurrent_processes_initialize_schema_once(tmp_path, monkeypatch):
     assert "evaluation_runs" in tables
     assert "knowledge_review_syntheses" in tables
 
+def test_failed_migration_rolls_back_schema_and_can_retry(tmp_path, monkeypatch):
+    database_path = tmp_path / "failed-migration.db"
+    monkeypatch.setattr(storage, "DATABASE_URL", "")
+    monkeypatch.setattr(storage, "DB_PATH", str(database_path))
+    real_plan = storage._migration_plan
+    monkeypatch.setattr(
+        storage,
+        "_migration_plan",
+        lambda: {
+            1: ("CREATE TABLE migration_probe (id INTEGER PRIMARY KEY)",),
+            2: ("THIS IS NOT VALID SQL",),
+        },
+    )
+
+    import pytest
+
+    with pytest.raises(Exception):
+        storage.initialize()
+
+    with storage.connect() as db:
+        tables = {
+            row["name"]
+            for row in db.execute(
+                "SELECT name FROM sqlite_master WHERE type = 'table'"
+            ).fetchall()
+        }
+    assert "migration_probe" not in tables
+    assert "schema_migrations" not in tables
+
+    monkeypatch.setattr(storage, "_migration_plan", real_plan)
+    storage.initialize()
+    with storage.connect() as db:
+        versions = [
+            row["version"]
+            for row in storage._execute(
+                db, "SELECT version FROM schema_migrations ORDER BY version"
+            ).fetchall()
+        ]
+    assert versions == list(range(1, 22))
+
