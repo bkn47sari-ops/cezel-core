@@ -847,14 +847,18 @@ def task_operations_summary() -> dict[str, Any]:
     worker_stats: dict[str, dict[str, Any]] = {}
     core_stats: dict[str, dict[str, Any]] = {}
     durations: list[float] = []
-    completed = failed = active = 0
+    completed = failed = active = cancelled = expired = 0
     for attempt in attempt_rows:
         outcome = attempt["outcome"]
         if outcome == "completed":
             completed += 1
         elif outcome == "failed":
             failed += 1
-        else:
+        elif outcome == "cancelled":
+            cancelled += 1
+        elif outcome == "lease_expired":
+            expired += 1
+        elif outcome is None:
             active += 1
         started = attempt["started_at"]
         finished = attempt["finished_at"]
@@ -867,13 +871,14 @@ def task_operations_summary() -> dict[str, Any]:
                 pass
         for key, collection in (("worker_id", worker_stats), ("assigned_core", core_stats)):
             name = str(attempt[key] or "unknown")
-            stats = collection.setdefault(name, {"attempts": 0, "completed": 0, "failed": 0, "in_progress": 0})
+            stats = collection.setdefault(name, {
+                "attempts": 0, "completed": 0, "failed": 0,
+                "cancelled": 0, "lease_expired": 0, "in_progress": 0,
+            })
             stats["attempts"] += 1
-            if outcome == "completed":
-                stats["completed"] += 1
-            elif outcome == "failed":
-                stats["failed"] += 1
-            else:
+            if outcome in ("completed", "failed", "cancelled", "lease_expired"):
+                stats[outcome] += 1
+            elif outcome is None:
                 stats["in_progress"] += 1
 
     def finalize_stats(collection: dict[str, dict[str, Any]]) -> dict[str, dict[str, Any]]:
@@ -893,7 +898,7 @@ def task_operations_summary() -> dict[str, Any]:
         "failed_tasks": status_counts.get("failed", 0),
         "attempts": {
             "total": len(attempt_rows), "completed": completed, "failed": failed,
-            "in_progress": active,
+            "cancelled": cancelled, "lease_expired": expired, "in_progress": active,
             "success_rate_percent": round(completed * 100 / (completed + failed), 1) if completed + failed else None,
             "average_duration_seconds": average_duration,
         },
@@ -968,6 +973,13 @@ def acknowledge_task_cancellation(task_id: str, worker_id: str) -> dict[str, Any
         )
         if cursor.rowcount == 0:
             return None
+        _execute(
+            db,
+            """UPDATE task_attempts
+               SET finished_at = ?, outcome = 'cancelled'
+               WHERE task_id = ? AND worker_id = ? AND finished_at IS NULL""",
+            (now_text, task_id, worker_id),
+        )
     return get_task(task_id)
 
 
@@ -1066,6 +1078,15 @@ def claim_next_task(worker_id: str, lease_seconds: int = 120) -> dict[str, Any] 
         )
         if cursor.rowcount == 0:
             return None
+        # A reclaimed lease closes the previous attempt instead of leaving it
+        # falsely marked as currently running forever.
+        _execute(
+            db,
+            """UPDATE task_attempts
+               SET finished_at = ?, outcome = 'lease_expired'
+               WHERE task_id = ? AND finished_at IS NULL""",
+            (now_text, candidate["task_id"]),
+        )
         claimed = _execute(
             db,
             "SELECT attempt_count FROM tasks WHERE task_id = ?",
