@@ -223,3 +223,26 @@ def test_postgres_failed_migration_rolls_back_schema_and_can_retry(monkeypatch):
         with psycopg.connect(database_url) as admin:
             admin.execute(f'DROP SCHEMA IF EXISTS "{schema}" CASCADE')
 
+def test_migration_status_detects_missing_and_unexpected_versions(tmp_path, monkeypatch):
+    monkeypatch.setattr(storage, "DATABASE_URL", "")
+    monkeypatch.setattr(storage, "DB_PATH", str(tmp_path / "migration-status.db"))
+    storage.initialize()
+
+    healthy = storage.migration_status()
+    assert healthy["healthy"] is True
+    assert healthy["history_available"] is True
+    assert healthy["current_version"] == 21
+    assert healthy["missing_versions"] == []
+    assert healthy["unexpected_versions"] == []
+
+    with storage.connect() as db:
+        storage._execute(db, "DELETE FROM schema_migrations WHERE version = ?", (21,))
+        storage._execute(db, "INSERT INTO schema_migrations (version) VALUES (?)", (999,))
+
+    damaged = storage.migration_status()
+    assert damaged["healthy"] is False
+    assert damaged["missing_versions"] == [21]
+    assert damaged["unexpected_versions"] == [999]
+    assert damaged["current_version"] == 999
+
+
