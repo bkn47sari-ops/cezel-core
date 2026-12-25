@@ -151,6 +151,15 @@ class Worker:
                         {
                             "worker_id": self.worker_id,
                             "error_message": str(exc)[:4000] or exc.__class__.__name__,
+                            "retryable": isinstance(
+                                exc,
+                                (
+                                    httpx.TimeoutException,
+                                    httpx.ConnectError,
+                                    httpx.ReadError,
+                                    httpx.RemoteProtocolError,
+                                ),
+                            ),
                         },
                     )
                 except Exception:
