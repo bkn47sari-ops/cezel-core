@@ -24,7 +24,7 @@ def backup_database(source: Path, destination: Path) -> Path:
     os.close(fd)
     temporary = Path(temporary_name)
     try:
-        with sqlite3.connect(f"file:{source.as_posix()}?mode=ro", uri=True) as origin:
+        with sqlite3.connect(source.as_uri() + "?mode=ro", uri=True) as origin:
             with sqlite3.connect(temporary) as target:
                 origin.backup(target)
                 result = target.execute("PRAGMA integrity_check").fetchone()
