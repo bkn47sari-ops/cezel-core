@@ -23,6 +23,12 @@ def auth():
     return {"Authorization": "Bearer test-secret-token"}
 
 
+def test_api_documentation_is_disabled_by_default(client):
+    for path in ("/docs", "/redoc", "/openapi.json"):
+        response = client.get(path)
+        assert response.status_code == 404
+
+
 def test_health_is_public(client):
     response = client.get("/health")
     assert response.status_code == 200

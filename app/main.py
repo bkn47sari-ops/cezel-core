@@ -25,11 +25,16 @@ async def lifespan(app: FastAPI):
     yield
 
 
+_api_docs_enabled = os.getenv("CEZEL_ENABLE_API_DOCS", "").strip().lower() == "true"
+
 app = FastAPI(
     title="CEZEL Native API",
     version="0.2.0",
     description="Private-first API foundation for the CEZEL AI ecosystem.",
     lifespan=lifespan,
+    docs_url="/docs" if _api_docs_enabled else None,
+    redoc_url="/redoc" if _api_docs_enabled else None,
+    openapi_url="/openapi.json" if _api_docs_enabled else None,
 )
 
 @app.middleware("http")
