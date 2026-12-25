@@ -324,6 +324,42 @@ def initialize() -> None:
             )
 
 
+
+def migration_status() -> dict[str, Any]:
+    """Return a read-only comparison of recorded and expected schema versions."""
+    expected = sorted(_migration_plan())
+    try:
+        with connect() as db:
+            rows = _execute(
+                db, "SELECT version FROM schema_migrations ORDER BY version"
+            ).fetchall()
+    except Exception:
+        return {
+            "healthy": False,
+            "history_available": False,
+            "expected_versions": expected,
+            "applied_versions": [],
+            "missing_versions": expected,
+            "unexpected_versions": [],
+            "current_version": 0,
+        }
+
+    applied = sorted({int(row["version"]) for row in rows})
+    expected_set = set(expected)
+    applied_set = set(applied)
+    missing = sorted(expected_set - applied_set)
+    unexpected = sorted(applied_set - expected_set)
+    return {
+        "healthy": not missing and not unexpected and applied == expected,
+        "history_available": True,
+        "expected_versions": expected,
+        "applied_versions": applied,
+        "missing_versions": missing,
+        "unexpected_versions": unexpected,
+        "current_version": max(applied, default=0),
+    }
+
+
 def list_memories(core: str) -> list[dict[str, Any]]:
     with connect() as db:
         rows = _execute(
