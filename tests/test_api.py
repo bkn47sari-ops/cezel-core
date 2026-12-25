@@ -3076,3 +3076,56 @@ def test_models_exposes_backend_fingerprint_without_module_path(client, monkeypa
     assert status["source"] == "core_specific"
     assert status["backend_fingerprint"] == hashlib.sha256(spec.encode()).hexdigest()[:16]
     assert spec not in response.text
+
+
+def test_orchestrator_dispatch_queues_roots_and_auto_queues_dependents(client):
+    planned = client.post(
+        "/internal/orchestrator/plan",
+        headers=auth(),
+        json={"mode": "sequential_review", "objective": "Review a new system design"},
+    )
+    assert planned.status_code == 200
+    body = planned.json()
+    plan_id = body["plan_id"]
+    tasks = body["tasks"]
+    assert len(tasks) >= 2
+
+    dispatched = client.post(
+        f"/internal/orchestrator/plans/{plan_id}/dispatch",
+        headers=auth(),
+    )
+    assert dispatched.status_code == 200
+    queued_ids = dispatched.json()["queued_task_ids"]
+    assert queued_ids == [tasks[0]["task_id"]]
+    assert dispatched.json()["tasks"][0]["status"] == "queued_waiting_for_worker"
+    assert dispatched.json()["tasks"][1]["status"] == "planned_not_dispatched"
+
+    claim = client.post(
+        "/internal/worker/claim",
+        headers={"Authorization": "Bearer test-worker-secret"},
+        json={"worker_id": "worker-v20"},
+    )
+    assert claim.status_code == 200
+    first_task = claim.json()["task"]
+    assert first_task["task_id"] == tasks[0]["task_id"]
+
+    completed = client.post(
+        f"/internal/worker/{first_task['task_id']}/complete",
+        headers={"Authorization": "Bearer test-worker-secret"},
+        json={"worker_id": "worker-v20", "result": {"summary": "done"}},
+    )
+    assert completed.status_code == 200
+    assert tasks[1]["task_id"] in completed.json()["auto_queued_task_ids"]
+    refreshed = client.get(
+        f"/internal/orchestrator/plans/{plan_id}/result",
+        headers=auth(),
+    )
+    assert refreshed.status_code == 200
+
+
+def test_orchestrator_dispatch_rejects_unknown_plan(client):
+    response = client.post(
+        "/internal/orchestrator/plans/not-a-plan/dispatch",
+        headers=auth(),
+    )
+    assert response.status_code == 404
