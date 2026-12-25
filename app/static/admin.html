@@ -115,8 +115,19 @@
       card.className = "core";
       addText(card,"strong",core.id);
       addText(card,"div",core.role);
-      const state = addText(card,"p",models.inference_ready ? "Inference hazır" : "Model bağlantısı bekleniyor");
+      const backend = models.inference_by_core?.[core.id];
+      const backendState = !backend
+        ? "Durum bilgisi alınamadı"
+        : backend.ready
+          ? "Inference hazır"
+          : backend.configured
+            ? "Yapılandırma hatası"
+            : "Model bağlantısı yapılandırılmamış";
+      const state = addText(card,"p",backendState);
       state.className = "status";
+      if (backend?.source) {
+        addText(card,"small","Bağlantı: " + backend.source);
+      }
       $("cores").appendChild(card);
     });
     $("proposals").replaceChildren();
