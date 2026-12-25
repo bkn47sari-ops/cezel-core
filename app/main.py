@@ -604,6 +604,11 @@ def plan_task(request: TaskPlanRequest) -> dict[str, object]:
     }
 
 
+@app.get("/internal/operations/tasks", dependencies=[Depends(require_token)])
+def task_operations() -> dict[str, object]:
+    return storage.task_operations_summary()
+
+
 @app.get("/internal/tasks", dependencies=[Depends(require_token)])
 def get_tasks(
     status: Literal["planned_not_dispatched", "queued_waiting_for_worker", "worker_claimed", "cancelled", "completed", "failed"] | None = None,
