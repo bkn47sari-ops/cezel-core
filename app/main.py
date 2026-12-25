@@ -39,8 +39,17 @@ app = FastAPI(
 
 @app.middleware("http")
 async def apply_security_headers(request, call_next):
-    content_length = request.headers.get("content-length")
-    if content_length is not None:
+    raw_headers = request.scope.get("headers", [])
+    content_lengths = [value for name, value in raw_headers if name.lower() == b"content-length"]
+    transfer_encodings = [value for name, value in raw_headers if name.lower() == b"transfer-encoding"]
+    if len(content_lengths) > 1 or (content_lengths and transfer_encodings):
+        response = JSONResponse(
+            status_code=400,
+            content={"detail": "Ambiguous request framing headers"},
+        )
+    else:
+        content_length = request.headers.get("content-length")
+        if content_length is not None:
         try:
             declared_length = int(content_length)
         except ValueError:
@@ -61,8 +70,8 @@ async def apply_security_headers(request, call_next):
                 )
             else:
                 response = await call_next(request)
-    else:
-        response = await call_next(request)
+        else:
+            response = await call_next(request)
     response.headers["X-Content-Type-Options"] = "nosniff"
     response.headers["X-Frame-Options"] = "DENY"
     response.headers["Referrer-Policy"] = "no-referrer"

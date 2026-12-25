@@ -46,6 +46,34 @@ def test_request_body_limit_rejects_oversized_content_length(client):
     assert response.headers["X-Content-Type-Options"] == "nosniff"
 
 
+def test_request_framing_rejects_duplicate_content_length(client):
+    response = client.post(
+        "/internal/tasks/plan",
+        headers=[
+            ("Authorization", "Bearer test-secret-token"),
+            ("Content-Length", "2"),
+            ("Content-Length", "2"),
+        ],
+        content=b"{}",
+    )
+    assert response.status_code == 400
+    assert response.json()["detail"] == "Ambiguous request framing headers"
+
+
+def test_request_framing_rejects_content_length_with_transfer_encoding(client):
+    response = client.post(
+        "/internal/tasks/plan",
+        headers=[
+            ("Authorization", "Bearer test-secret-token"),
+            ("Content-Length", "2"),
+            ("Transfer-Encoding", "chunked"),
+        ],
+        content=b"{}",
+    )
+    assert response.status_code == 400
+    assert response.json()["detail"] == "Ambiguous request framing headers"
+
+
 def test_request_body_limit_rejects_invalid_content_length(client):
     response = client.post(
         "/internal/tasks/plan",
