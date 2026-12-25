@@ -51,7 +51,7 @@
     </div>
     <section class="panel"><h2>Sistem sağlığı</h2><div class="grid" id="system-health"></div></section>
     <section class="panel"><h2>Çekirdek durumları</h2><div class="grid" id="cores"></div></section>
-    <section class="panel"><h2>Görev koordinasyonu</h2><div class="grid" id="task-summary"></div><h3 class="muted">Orkestrasyon planları · son 30 görev</h3><div class="list" id="plan-groups"></div><h3 class="muted">Son görevler</h3><div class="list" id="tasks"></div><h3 class="muted">Çekirdekler arası mesaj trafiği · son 100</h3><div class="list" id="messages"></div></section>
+    <section class="panel"><h2>Görev koordinasyonu</h2><div class="grid" id="task-summary"></div><h3 class="muted">Worker ve yeniden deneme izlemesi</h3><div class="grid" id="worker-summary"></div><div class="list" id="worker-alerts"></div><h3 class="muted">Orkestrasyon planları · son 30 görev</h3><div class="list" id="plan-groups"></div><h3 class="muted">Son görevler</h3><div class="list" id="tasks"></div><h3 class="muted">Çekirdekler arası mesaj trafiği · son 100</h3><div class="list" id="messages"></div></section>
     <section class="panel"><h2>Gelişim önerileri</h2><div class="list" id="proposals"></div></section>
     <section class="panel"><h2>Çekirdek hafızaları</h2><div class="grid" id="memories"></div></section>
     <section class="panel"><h2>Değerlendirme geçmişi</h2><p class="muted">Son 10 kayıt, çekirdek bazında. Rapor ayrıntıları veritabanında korunur.</p><div class="grid" id="evaluations"></div></section>
@@ -149,6 +149,46 @@
       addText(card,"div",label).className = "muted";
       addText(card,"strong",String(count));
       $("task-summary").appendChild(card);
+    });
+
+    $("worker-summary").replaceChildren();
+    $("worker-alerts").replaceChildren();
+    const now = Date.now();
+    const activeLeases = tasks.tasks.filter(task => task.status === "worker_claimed");
+    const expiredLeases = activeLeases.filter(task => task.lease_expires_at &&
+      !Number.isNaN(Date.parse(task.lease_expires_at)) && Date.parse(task.lease_expires_at) <= now);
+    const retriedTasks = tasks.tasks.filter(task => Number(task.attempt_count || 0) > 1);
+    const failedTasks = tasks.tasks.filter(task => task.status === "failed");
+    [
+      ["Aktif worker kilidi", activeLeases.length],
+      ["Süresi dolmuş kilit", expiredLeases.length],
+      ["Birden fazla denenen görev", retriedTasks.length],
+      ["Başarısız görev", failedTasks.length]
+    ].forEach(([label,value]) => {
+      const card=document.createElement("div"); card.className="core";
+      addText(card,"div",label).className="muted";
+      addText(card,"strong",String(value));
+      $("worker-summary").appendChild(card);
+    });
+    const monitoredTasks = tasks.tasks.filter(task =>
+      task.status === "worker_claimed" || task.status === "failed" ||
+      Number(task.attempt_count || 0) > 1
+    );
+    if (!monitoredTasks.length) {
+      addText($("worker-alerts"),"div","Son 30 görev içinde yeniden deneme, hata veya aktif worker kilidi yok.").className="empty";
+    }
+    monitoredTasks.forEach(task => {
+      const item=document.createElement("div"); item.className="item";
+      addText(item,"b",task.assigned_core + " · " + task.task_type + " · " + task.status);
+      const leaseExpired = task.status === "worker_claimed" && task.lease_expires_at &&
+        !Number.isNaN(Date.parse(task.lease_expires_at)) && Date.parse(task.lease_expires_at) <= now;
+      addText(item,"small","Görev: " + task.task_id +
+        " · Worker: " + (task.worker_id || "atanmadı") +
+        " · Deneme: " + Number(task.attempt_count || 0) +
+        " · Kilit bitişi: " + (task.lease_expires_at || "yok") +
+        (leaseExpired ? " · KİLİT SÜRESİ DOLDU" : ""));
+      if (task.error_message) addText(item,"div","Son hata: " + task.error_message);
+      $("worker-alerts").appendChild(item);
     });
     const planGroups = new Map();
     tasks.tasks.forEach(task => {
