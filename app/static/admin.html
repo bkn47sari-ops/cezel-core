@@ -51,7 +51,7 @@
     </div>
     <section class="panel"><h2>Sistem sağlığı</h2><div class="grid" id="system-health"></div></section>
     <section class="panel"><h2>Çekirdek durumları</h2><div class="grid" id="cores"></div></section>
-    <section class="panel"><h2>Görev koordinasyonu</h2><div class="grid" id="task-summary"></div><h3 class="muted">Orkestrasyon planları · son 30 görev</h3><div class="list" id="plan-groups"></div><h3 class="muted">Son görevler</h3><div class="list" id="tasks"></div></section>
+    <section class="panel"><h2>Görev koordinasyonu</h2><div class="grid" id="task-summary"></div><h3 class="muted">Orkestrasyon planları · son 30 görev</h3><div class="list" id="plan-groups"></div><h3 class="muted">Son görevler</h3><div class="list" id="tasks"></div><h3 class="muted">Çekirdekler arası mesaj trafiği · son 100</h3><div class="list" id="messages"></div></section>
     <section class="panel"><h2>Gelişim önerileri</h2><div class="list" id="proposals"></div></section>
     <section class="panel"><h2>Çekirdek hafızaları</h2><div class="grid" id="memories"></div></section>
     <section class="panel"><h2>Değerlendirme geçmişi</h2><p class="muted">Son 10 kayıt, çekirdek bazında. Rapor ayrıntıları veritabanında korunur.</p><div class="grid" id="evaluations"></div></section>
@@ -83,12 +83,13 @@
   }
   async function refresh() {
     setMessage("");
-    const [models, proposals, migrations, integrity, tasks, ...coreResults] = await Promise.all([
+    const [models, proposals, migrations, integrity, tasks, messages, ...coreResults] = await Promise.all([
       api("/internal/models"),
       api("/internal/evolution/proposals"),
       api("/internal/database/migrations"),
       api("/internal/database/integrity"),
       api("/internal/tasks?limit=30"),
+      api("/internal/operations/messages?limit=100"),
       api("/internal/memory/AI-1"),
       api("/internal/memory/AI-2"),
       api("/internal/memory/AI-3"),
@@ -233,6 +234,21 @@
       addText(item,"div",task.objective);
       addText(item,"small","Durum: " + task.status + " · Deneme: " + task.attempt_count);
       $("tasks").appendChild(item);
+    });
+
+    $("messages").replaceChildren();
+    if (!messages.messages.length) {
+      addText($("messages"),"div","Henüz çekirdekler arası mesaj kaydı yok.").className = "empty";
+    }
+    messages.messages.forEach(message => {
+      const item = document.createElement("div"); item.className = "item";
+      addText(item,"b",message.sender_core + " → " + message.recipient_core);
+      addText(item,"div","Tür: " + (message.payload?.message_type || "genel mesaj"));
+      addText(item,"small","Durum: " + message.status +
+        " · Görev: " + (message.task_id || "bağlı görev yok") +
+        " · Oluşturulma: " + message.created_at +
+        (message.acknowledged_at ? " · Onay: " + message.acknowledged_at : ""));
+      $("messages").appendChild(item);
     });
     $("proposals").replaceChildren();
     if (!proposals.proposals.length) addText($("proposals"),"div","Henüz öneri yok.");
