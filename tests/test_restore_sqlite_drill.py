@@ -63,3 +63,40 @@ def test_restore_drill_does_not_publish_corrupt_backup(tmp_path):
 
     assert not destination.exists()
     assert list(tmp_path.glob(".restore.sqlite3.*.restore.tmp")) == []
+
+
+def test_restore_drill_verifies_external_sha256_checkpoint(tmp_path):
+    import hashlib
+
+    source = tmp_path / "backup.sqlite3"
+    destination = tmp_path / "restore.sqlite3"
+    make_database(source)
+    expected = hashlib.sha256(source.read_bytes()).hexdigest()
+
+    report = restore_drill(source, destination, expected)
+
+    assert report["checkpoint_verified"] is True
+    assert report["source_sha256"] == expected
+    assert len(report["restored_sha256"]) == 64
+
+
+def test_restore_drill_rejects_wrong_external_sha256_checkpoint(tmp_path):
+    source = tmp_path / "backup.sqlite3"
+    destination = tmp_path / "restore.sqlite3"
+    make_database(source)
+
+    with pytest.raises(ValueError, match="does not match"):
+        restore_drill(source, destination, "0" * 64)
+
+    assert not destination.exists()
+
+
+def test_restore_drill_rejects_malformed_external_sha256_checkpoint(tmp_path):
+    source = tmp_path / "backup.sqlite3"
+    destination = tmp_path / "restore.sqlite3"
+    make_database(source)
+
+    with pytest.raises(ValueError, match="64 hexadecimal"):
+        restore_drill(source, destination, "not-a-hash")
+
+    assert not destination.exists()
