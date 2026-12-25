@@ -39,6 +39,7 @@ app = FastAPI(
 
 @app.middleware("http")
 async def apply_security_headers(request, call_next):
+    max_body_bytes = 2 * 1024 * 1024
     raw_headers = request.scope.get("headers", [])
     content_lengths = [value for name, value in raw_headers if name.lower() == b"content-length"]
     transfer_encodings = [value for name, value in raw_headers if name.lower() == b"transfer-encoding"]
@@ -63,15 +64,45 @@ async def apply_security_headers(request, call_next):
                         status_code=400,
                         content={"detail": "Invalid Content-Length header"},
                     )
-                elif declared_length > 2 * 1024 * 1024:
+                elif declared_length > max_body_bytes:
                     response = JSONResponse(
                         status_code=413,
                         content={"detail": "Request body exceeds the 2 MiB limit"},
                     )
                 else:
-                    response = await call_next(request)
+                    response = None
         else:
-            response = await call_next(request)
+            response = None
+
+        if response is None:
+            body = bytearray()
+            async for chunk in request.stream():
+                body.extend(chunk)
+                if len(body) > max_body_bytes:
+                    break
+
+            if len(body) > max_body_bytes:
+                response = JSONResponse(
+                    status_code=413,
+                    content={"detail": "Request body exceeds the 2 MiB limit"},
+                )
+            else:
+                replayed = False
+
+                async def replay_request_body():
+                    nonlocal replayed
+                    if replayed:
+                        return {"type": "http.disconnect"}
+                    replayed = True
+                    return {
+                        "type": "http.request",
+                        "body": bytes(body),
+                        "more_body": False,
+                    }
+
+                request._receive = replay_request_body
+                response = await call_next(request)
+
     response.headers["X-Content-Type-Options"] = "nosniff"
     response.headers["X-Frame-Options"] = "DENY"
     response.headers["Referrer-Policy"] = "no-referrer"

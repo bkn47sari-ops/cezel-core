@@ -35,6 +35,16 @@ def test_health_is_public(client):
     assert response.json()["status"] == "ok"
 
 
+def test_request_body_limit_checks_actual_bytes_not_only_declared_length(client):
+    response = client.post(
+        "/internal/tasks/plan",
+        headers={**auth(), "Content-Length": "1"},
+        content=b"x" * (2 * 1024 * 1024 + 1),
+    )
+    assert response.status_code == 413
+    assert response.json()["detail"] == "Request body exceeds the 2 MiB limit"
+
+
 def test_request_body_limit_rejects_oversized_content_length(client):
     response = client.post(
         "/internal/tasks/plan",
