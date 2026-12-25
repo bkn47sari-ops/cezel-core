@@ -93,6 +93,26 @@ def test_task_operations_summary_reports_worker_and_core_attempt_metrics(client)
     assert body["by_worker"]["analytics-worker"]["completed"] == 1
     assert body["by_core"]["AI-2"]["completed"] == 1
 
+
+def test_cancelled_worker_attempt_is_closed_in_analytics(client):
+    task_id = "cancel-" + uuid.uuid4().hex
+    storage.create_task(
+        task_id, "analysis", "AI-3", "Cancel a running task", [],
+        status="queued_waiting_for_worker",
+    )
+    claimed = storage.claim_next_task("cancel-worker")
+    assert claimed is not None and claimed["task_id"] == task_id
+    assert storage.request_task_cancellation(task_id) is not None
+    cancelled = storage.acknowledge_task_cancellation(task_id, "cancel-worker")
+    assert cancelled is not None and cancelled["status"] == "cancelled"
+
+    summary = storage.task_operations_summary()
+    assert summary["attempts"]["cancelled"] == 1
+    assert summary["attempts"]["in_progress"] == 0
+    assert summary["by_worker"]["cancel-worker"]["cancelled"] == 1
+    assert summary["by_core"]["AI-3"]["cancelled"] == 1
+
+
 def test_health_is_public(client):
     response = client.get("/health")
     assert response.status_code == 200
