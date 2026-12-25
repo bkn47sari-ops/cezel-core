@@ -100,3 +100,41 @@ def test_restore_drill_rejects_malformed_external_sha256_checkpoint(tmp_path):
         restore_drill(source, destination, "not-a-hash")
 
     assert not destination.exists()
+
+
+def test_restored_database_passes_application_startup_and_readiness(tmp_path, monkeypatch):
+    from fastapi.testclient import TestClient
+
+    from app import storage
+    from app.main import app
+
+    source = tmp_path / "backup.sqlite3"
+    destination = tmp_path / "isolated" / "restore.sqlite3"
+
+    monkeypatch.setattr(storage, "DATABASE_URL", "")
+    monkeypatch.setattr(storage, "DB_PATH", str(source))
+    storage.initialize()
+    storage.save_memory("AI-1", "restore-check", "isolated-application-read")
+
+    report = restore_drill(source, destination)
+    assert report["verification"]["healthy"] is True
+
+    monkeypatch.setattr(storage, "DB_PATH", str(destination))
+    monkeypatch.setenv("CEZEL_API_TOKEN", "restore-test-admin-token")
+    monkeypatch.setenv("CEZEL_AI_1_TOKEN", "")
+    monkeypatch.setenv("CEZEL_AI_2_TOKEN", "")
+    monkeypatch.setenv("CEZEL_AI_3_TOKEN", "")
+
+    with TestClient(app) as client:
+        health = client.get("/health")
+        readiness = client.get("/ready")
+        memory = client.get(
+            "/internal/memory/AI-1",
+            headers={"Authorization": "Bearer restore-test-admin-token"},
+        )
+
+    assert health.status_code == 200
+    assert readiness.status_code == 200
+    assert readiness.json()["status"] == "ready"
+    assert memory.status_code == 200
+    assert memory.json()["memory"]["content"] == "isolated-application-read"
