@@ -17,7 +17,7 @@ def test_migrations_are_recorded_and_idempotent(tmp_path, monkeypatch):
             ).fetchall()
         ]
 
-    assert versions == [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20]
+    assert versions == [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21]
     assert storage.get_memory("AI-1", "migration-check")["content"] == saved["content"]
 
 
