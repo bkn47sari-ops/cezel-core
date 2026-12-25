@@ -277,3 +277,15 @@ default separators; the report fingerprint uses compact sorted-key UTF-8 JSON. T
 is still required to detect replacement of the entire report. Hash integrity does
 not establish factual accuracy or source credibility. The endpoint is admin-only
 and includes the complete snapshot result content.
+
+
+## Standalone Integrity Report Verifier v1
+
+The repository includes `tools/verify_knowledge_integrity_report.py`, a standalone Python CLI that verifies an exported integrity report without importing the CEZEL application or connecting to its database.
+
+```bash
+python tools/verify_knowledge_integrity_report.py integrity-report.json
+python tools/verify_knowledge_integrity_report.py integrity-report.json --expected-root <saved-sha256-chain-root>
+```
+
+The verifier checks each result fingerprint, UUIDv5 snapshot identity, previous-chain link, chain hash, chain root, report fingerprint, and optional externally saved checkpoint. It exits with code 0 for a valid report, 1 for failed verification, and 2 when the report file cannot be read or parsed. A valid hash report does not prove factual accuracy, source credibility, or who created the report. The report is not digitally signed; preserve the chain root independently to detect replacement of the complete report.
