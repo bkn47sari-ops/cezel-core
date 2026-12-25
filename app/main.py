@@ -654,10 +654,14 @@ def cancel_task(task_id: str) -> dict[str, object]:
     raise HTTPException(status_code=409, detail=f"Task cannot be cancelled from status: {existing['status']}")
 
 
-@app.post("/internal/chat", dependencies=[Depends(require_token)])
-def chat(request: ChatRequest) -> dict[str, object]:
+@app.post("/internal/chat")
+def chat(
+    request: ChatRequest,
+    authorization: str | None = Header(default=None),
+) -> dict[str, object]:
+    require_core_token(request.core, authorization)
     request_id = str(uuid.uuid4())
-    actor = "admin"
+    actor = _core_actor_scope(request.core, authorization)
     try:
         result = inference.generate(request.core, request.message)
         storage.record_audit_event(
